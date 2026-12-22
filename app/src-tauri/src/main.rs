@@ -8,7 +8,6 @@ mod actions;
 mod ask;
 mod gui;
 mod install;
-mod settings;
 mod tray;
 
 fn main() {
@@ -17,6 +16,10 @@ fn main() {
         None if first.is_none() => gui::run(true),
         Some(gui::HIDDEN_FLAG) => gui::run(false),
         Some(ghswitch::prompt::ASK_FLAG) => ask::run(),
+        Some("mcp") => {
+            install::extend_path(); // Claude e simili lo avviano con un PATH minimo
+            ghswitch::cli::main()
+        }
         _ => ghswitch::cli::main(),
     }
 }

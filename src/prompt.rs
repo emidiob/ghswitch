@@ -40,8 +40,8 @@ const APP: &str = "ghswitch";
 
 /// Il `Prompter` giusto per questo ambiente, in ordine:
 /// 1. `ScriptedPrompter` se c'è `GHSWITCH_TEST_ANSWERS` (anche vuota: nessuna risposta);
-/// 2. `WindowPrompter` se `GHSWITCH_ASK=window` (comandi lanciati dall'app) e l'app è installata;
-/// 3. `TtyPrompter` se si apre il terminale di controllo (non conta lo stdin: hook e credential
+/// 2. `WindowPrompter` se `GHSWITCH_ASK=window` (comandi lanciati dall'app o da un agente) e l'app è installata;
+/// 3. `TtyPrompter`, senza `GHSWITCH_ASK=window`, se si apre il terminale di controllo (non conta lo stdin: hook e credential
 ///    helper hanno stdin in pipe ma possono avere comunque un terminale);
 /// 4. `WindowPrompter` se l'app è installata, altrimenti `NativePrompter` su macOS e Windows;
 /// 5. `NullPrompter`: non si può chiedere.
@@ -53,7 +53,7 @@ pub fn prompter() -> Box<dyn Prompter> {
     }
     let app = crate::paths::app_exe();
     let forced = std::env::var_os("GHSWITCH_ASK").is_some_and(|v| v == "window");
-    if !(forced && app.is_some()) && open_term().is_ok() {
+    if !forced && open_term().is_ok() {
         return Box::new(TtyPrompter);
     }
     if let Some(bin) = app {

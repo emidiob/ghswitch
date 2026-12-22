@@ -49,10 +49,7 @@ nav button { border: 0; background: none; text-align: left; padding: 0 8px; heig
 nav button:disabled { opacity: .4; }
 nav button:not(:disabled):hover { background: var(--hover); }
 nav button[aria-current] { background: var(--accent) !important; color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-line); }
-nav #default { margin-top: auto; padding: 0 0 6px; display: grid; gap: 6px; font-size: 12px; line-height: 16px; color: var(--soft); }
-nav #default > span:first-child { padding-left: 8px; }
-nav #default .popup { font-size: 13px; color: var(--ink); }
-nav #status { font-size: 12px; color: var(--soft); height: 32px; padding-left: 10px; background: none; }
+nav #status { margin-top: auto; font-size: 12px; color: var(--soft); height: 32px; padding-left: 10px; background: none; }
 nav #status::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
 nav #status.on::before { background: var(--ok); }
 nav #status.repair::before { background: var(--bad); }
@@ -89,9 +86,9 @@ main { flex: 1; min-width: 0; overflow-y: auto; }
 @keyframes turn { to { transform: rotate(360deg); } }
 .link { border: 0; background: none; padding: 0; color: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; border-radius: 4px; }
 .link:hover { text-decoration: underline; text-underline-offset: 3px; }
-input:not([type=checkbox]), textarea { background: var(--surface); border: 0; box-shadow: inset 0 0 0 1px var(--line-strong); border-radius: 8px; padding: 0 12px; min-width: 0; -webkit-user-select: text; user-select: text; }
-input:not([type=checkbox]):focus, textarea:focus { outline: none; box-shadow: inset 0 0 0 1px var(--ink), 0 0 0 3px light-dark(#0000000f, #ffffff1f); }
-input:not([type=checkbox]) { height: 36px; }
+input:not([type=checkbox], [type=radio]), textarea { background: var(--surface); border: 0; box-shadow: inset 0 0 0 1px var(--line-strong); border-radius: 8px; padding: 0 12px; min-width: 0; -webkit-user-select: text; user-select: text; }
+input:not([type=checkbox], [type=radio]):focus, textarea:focus { outline: none; box-shadow: inset 0 0 0 1px var(--ink), 0 0 0 3px light-dark(#0000000f, #ffffff1f); }
+input:not([type=checkbox], [type=radio]) { height: 36px; }
 textarea { width: 100%; min-height: 64px; padding: 9px 12px; resize: vertical; display: block; }
 input::placeholder, textarea::placeholder { color: var(--soft); opacity: 1; }
 .search { position: relative; display: flex; flex: 0 1 200px; min-width: 90px; }
@@ -169,6 +166,37 @@ dialog:has(.branches) { width: min(560px, 90vw); }
 .files .check { min-width: 0; }
 .files .check span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .files .check span:nth-child(3) { font-size: 12px; }
+.file { display: flex; align-items: center; gap: 12px; }
+.file > .check { flex: 1; }
+.file > .btn { margin: 4px 0; }
+.file .link { font-size: 12px; color: var(--accent-text); }
+
+/* ---- modifiche e conflitti: aggiunto in blu, tolto in rosso, sempre anche con + e − */
+dialog.wide { width: min(760px, 92vw); }
+.diff { max-height: 52vh; overflow: auto; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--line); padding: 12px 0; -webkit-user-select: text; user-select: text; }
+.diff h3 { font-size: 12px; line-height: 16px; font-weight: 600; margin: 0; padding: 0 14px 8px; }
+.diff p { padding: 0 14px; }
+.diff section + section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.lines { font: 12px/18px ui-monospace, Menlo, Consolas, monospace; }
+.lines > div { display: flex; padding: 0 14px; }
+.lines > div::before { content: " "; flex: 0 0 18px; color: var(--soft); white-space: pre; }
+.lines span { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; tab-size: 4; }
+.lines .plus { background: var(--accent); }
+.lines .plus::before { content: "+"; color: var(--accent-text); }
+.lines .minus { background: light-dark(#fdeeee, #2a1416); }
+.lines .minus::before { content: "−"; color: var(--bad); }
+.lines .jump { color: var(--soft); }
+.diff .point { display: grid; gap: 8px; margin: 10px 14px; padding: 0; border: 1px solid var(--line-strong) !important; border-radius: 8px; overflow: hidden; }
+.point .side { padding-top: 8px; transition: opacity .15s; }
+.point .side + .side { border-top: 1px solid var(--line); }
+.point .side h3 { padding-bottom: 4px; }
+.point .side.out { opacity: .35; }
+.point .picks { padding: 8px 14px; border-top: 1px solid var(--line); background: var(--canvas); }
+.picks { gap: 4px 20px; }
+.outcome { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+dialog .group > * { flex: none; }
+dialog .setting { padding: 12px 14px; }
+dialog .setting h2 { font-size: 13px; line-height: 18px; }
 
 /* ---- righe semplici: repo e cartelle */
 .table > li { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px 12px 8px 14px; }
@@ -190,6 +218,7 @@ dialog:has(.branches) { width: min(560px, 90vw); }
 .setting { display: flex; align-items: center; gap: 24px; padding: 16px; }
 .setting > :first-child { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .setting h2 { font-size: 14px; line-height: 20px; }
+textarea.code { font: 12px/18px ui-monospace, Menlo, monospace; padding: 12px; width: 100%; resize: none; }
 .group > .folder { display: flex; align-items: center; gap: 12px; padding: 8px 12px 8px 14px; min-height: 48px; }
 .version { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--soft); }
 .pixel.logo { width: 48px; height: 48px; padding: 8px; border-radius: 11px; background: #1f6feb; color: #ffffff; }
@@ -244,3 +273,5 @@ dialog footer .btn { height: 36px; padding: 0 16px; }
 @media (max-width: 860px) { .todo { display: none; } .bar .popup { width: 136px; } nav { flex-basis: 184px; } #toast { left: calc(50% + 92px); } .head, .content { padding-left: 16px; padding-right: 16px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 @media (prefers-contrast: more) { :root { --line: light-dark(#8f8f8f, #737373); --line-strong: light-dark(#6b6b6b, #a1a1a1); --soft: light-dark(#4d4d4d, #c2c2c2); } }
+.check input[type=radio] { border-radius: 50%; }
+.check input[type=radio]:checked::after { width: 6px; height: 6px; margin: 0; border: 0; border-radius: 50%; background: var(--on-ink); transform: none; }

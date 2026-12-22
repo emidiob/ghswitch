@@ -111,6 +111,8 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
+    /// Lascia usare ghswitch agli agenti AI, come Claude o Codex (lo avviano loro, col protocollo MCP)
+    Mcp,
     /// Prova le domande all'utente (terminale o finestra nativa)
     #[command(hide = true)]
     DebugPrompt,
@@ -208,6 +210,9 @@ fn help_args(mut args: Vec<std::ffi::OsString>) -> Vec<std::ffi::OsString> {
 /// Il comando `ghswitch` con gli argomenti del processo. Lo usano sia `main.rs` sia l'app, che con
 /// degli argomenti si comporta da riga di comando (così git, hook e app sono lo stesso eseguibile).
 pub fn main() {
+    if std::env::args_os().nth(1).is_some_and(|a| a == "mcp") {
+        crate::mcp::prepare();
+    }
     let matches =
         localized(Cli::command(), true).get_matches_from(help_args(std::env::args_os().collect()));
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
@@ -258,6 +263,7 @@ pub fn main() {
                 }
             }
         }
+        Command::Mcp => crate::mcp::run(),
         Command::DebugPrompt => commands::debug_prompt::run(prompter.as_ref()),
     };
     if let Err(e) = result {

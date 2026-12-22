@@ -102,7 +102,7 @@ function ask(options) {
   lastDialog = lastDialog.then(() => openDialog(options)); // una alla volta
   return lastDialog;
 }
-function openDialog({ title, body = [], action, danger = false, notice = false, submit }) {
+function openDialog({ title, body = [], action, danger = false, notice = false, wide = false, submit }) {
   return new Promise((resolve) => {
     const error = p("", "bad text");
     const ok = el("button", { class: `btn primary ${danger ? "danger" : ""}`, textContent: action });
@@ -125,7 +125,9 @@ function openDialog({ title, body = [], action, danger = false, notice = false, 
       },
     }, el("h2", { textContent: title }), ...body, error, el("footer", {}, notice ? null : cancel, ok));
     dialog.oncancel = (e) => { if (cancel.disabled) e.preventDefault(); };
-    dialog.onclose = () => resolve(null);
+    // L'avviso di chiusura arriva in ritardo: se è di quella prima, questa è ancora aperta.
+    dialog.onclose = () => { if (!dialog.open) resolve(null); };
+    dialog.className = wide ? "wide" : "";
     dialog.replaceChildren(form);
     dialog.showModal();
   });
@@ -344,6 +346,116 @@ async function renameRepo(repo, x) {
   scan();
 }
 
+/** Le impostazioni di un repo su GitHub. Ogni cosa si cambia da sola, con la sua conferma. */
+async function manageRepo(repo, x) {
+  let d = null;
+  await run(`manage:${repo}`, async () => { d = await invoke("repo_details", { repo }); });
+  if (!d) return;
+  const again = () => manageRepo(repo, x);
+  const act = (text, work, look = "") => btn(text, () => { dialog.close(); work(); }, look);
+  const line = (title, text, control) => el("div", { class: "setting" }, el("div", {}, el("h2", { textContent: title }), p(text, "soft text")), control);
+  const change = async (edit, done) => {
+    await invoke("edit_repo", { repo, edit });
+    toast(done);
+    if (state.repos) loadRepos();
+    return true;
+  };
+  const confirm = (options, edit, done) => ask({ ...options, submit: () => change(edit, done) }).then(again);
+  const ROLES = { read: t("può leggere"), pull: t("può leggere"), write: t("può modificare"), push: t("può modificare"), admin: t("può fare tutto") };
+  if (!d.admin) {
+    await ask({
+      title: repo, action: "OK", notice: true,
+      body: [p(t("Il tuo account può lavorare su questo repo ma non cambiarne le impostazioni: lo fa chi lo amministra."), "text"), act(t("Togli dall'elenco"), () => hideRepo(repo))],
+    });
+    return;
+  }
+  const remove = (login, work, done) => ask({
+    title: t("Togli {login}", { login }), body: [p(t("Non potrà più lavorare su {repo}. Le copie che ha già scaricato restano sue.", { repo }), "text")],
+    action: t("Togli"), danger: true, submit: async () => { await work(); toast(done); return true; },
+  }).then(again);
+  await ask({
+    title: repo, wide: true, action: t("Chiudi"), notice: true,
+    body: [
+      el("div", { class: "group" },
+        line(t("Descrizione"), d.description || t("Nessuna"), act(t("Cambia…"), async () => {
+          const box = el("input", { type: "text", value: d.description, maxLength: 350 });
+          await ask({ title: t("Descrizione di {repo}", { repo }), body: [field(t("Descrizione"), box)], action: t("Salva"), submit: () => change({ description: box.value.trim() }, t("Descrizione salvata")) });
+          again();
+        })),
+        line(t("Chi lo vede"), d.private ? t("Privato: solo tu e chi inviti") : t("Pubblico: lo vedono tutti"), !d.archived && (d.private
+          ? act(t("Rendi pubblico…"), () => confirm({
+            title: t("Rendi pubblico {repo}", { repo }), action: t("Rendi pubblico"), danger: true,
+            body: [p(t("Chiunque potrà vedere e scaricare i file di adesso, tutti i commit passati e i nomi e le email di chi li ha fatti."), "warn"), p(t("Puoi tornare a privato, ma chi l'ha già scaricato ne tiene la copia."), "text")],
+          }, { private: false }, t("{repo} ora è pubblico", { repo })))
+          : act(t("Rendi privato…"), () => confirm({
+            title: t("Rendi privato {repo}", { repo }), action: t("Rendi privato"),
+            body: [p(t("Lo vedranno solo le persone invitate. I link per scaricarlo non funzioneranno più per gli altri, e stelle e osservatori si perdono."), "text")],
+          }, { private: true }, t("{repo} ora è privato", { repo }))))),
+        line(t("Nome"), repo.split("/")[1], !d.archived && act(t("Cambia nome…"), () => renameRepo(repo, x)))),
+      el("div", { class: "group" },
+        line(t("Persone"), d.people.length || d.invites.length ? t("Chi può lavorarci oltre al proprietario") : t("Per ora ci lavori solo tu"), !d.archived && act(t("Invita…"), () => invitePerson(repo).then(again))),
+        d.people.map((q) => el("div", { class: "folder" }, avatar(q.login), el("span", { class: "grow", textContent: `${q.login}, ${ROLES[q.role_name] || q.role_name}` }),
+          act(t("Togli"), () => remove(q.login, () => invoke("remove_person", { repo, login: q.login }), t("{login} non può più lavorarci", { login: q.login }))))),
+        d.invites.map((i) => el("div", { class: "folder" }, avatar(i.invitee?.login || "?"), el("span", { class: "grow", textContent: t("{login}, invito non ancora accettato", { login: i.invitee?.login || t("Invito via email") }) }),
+          act(t("Annulla invito"), async () => { await run(`manage:${repo}`, () => invoke("cancel_invite", { repo, id: i.id })); again(); })))),
+      el("div", { class: "group" },
+        line(d.archived ? t("Archiviato") : t("Archivia"), t("Un repo archiviato si può solo leggere: resta dov'è, ma nessuno può caricarci. Si può riaprire."), d.archived
+          ? act(t("Riapri"), async () => { await run(`manage:${repo}`, () => change({ archived: false }, t("{repo} è di nuovo aperto", { repo }))); again(); })
+          : act(t("Archivia…"), () => confirm({ title: t("Archivia {repo}", { repo }), action: t("Archivia"), body: [p(t("Si potrà solo leggere, finché non lo riapri."), "text")] }, { archived: true }, t("{repo} archiviato", { repo })))),
+        line(t("Togli dall'elenco"), t("Non lo mostro più tra i repo di GitHub. Non elimina niente."), act(t("Togli"), () => hideRepo(repo))),
+        line(t("Elimina"), d.can_delete ? t("Sparisce da GitHub con tutta la sua storia. La copia su questo computer resta.") : t("Il tuo token non può eliminare i repo, per sicurezza: si fa da GitHub, in fondo alle impostazioni del repo."), d.can_delete
+          ? act(t("Elimina…"), () => deleteRepo(repo), "danger")
+          : btn(t("Apri le impostazioni"), () => invoke("open_github", { page: `${repo}/settings` }).catch(showError)))),
+    ],
+  });
+}
+
+async function invitePerson(repo) {
+  const login = el("input", { type: "text", autocomplete: "off", spellcheck: false, required: true, placeholder: t("es. mariorossi") });
+  const can = el("select", {}, el("option", { value: "write", textContent: t("Può modificare") }), el("option", { value: "read", textContent: t("Può solo leggere") }));
+  const done = await ask({
+    title: t("Invita qualcuno in {repo}", { repo }),
+    body: [field(t("Nome utente GitHub"), login), field(t("Cosa può fare"), popup(can)), p(t("Riceve un'email da GitHub e può entrare quando accetta. Nei repo personali chi è invitato può sempre anche modificare."), "soft")],
+    action: t("Manda l'invito"),
+    submit: async () => ({ sent: await invoke("invite", { repo, login: login.value, write: can.value === "write" }) }),
+  });
+  if (done) toast(done.sent ? t("Invito mandato a {login}", { login: login.value.trim() }) : t("{login} può già lavorarci", { login: login.value.trim() }));
+}
+
+/** Toglie dall'elenco un progetto o, con `repo`, un repo di GitHub. Si rimette da Impostazioni. */
+async function hideProject(x) {
+  const done = await ask({
+    title: t("Togli {name} dall'elenco", { name: x.name }), action: t("Togli dall'elenco"),
+    body: [p(t("Sparisce solo da questo elenco: la cartella resta dov'è, il repo su GitHub anche, e git continua a usare l'account giusto. Lo rimetti quando vuoi da Impostazioni."), "text")],
+    submit: () => invoke("hide_project", { path: x.path, hidden: true }).then(() => true),
+  });
+  if (!done) return;
+  state.projects = state.projects.filter((o) => o.path !== x.path);
+  state.open.delete(x.path);
+  toast(t("{name} tolto dall'elenco", { name: x.name }));
+  render();
+}
+async function hideRepo(repo) {
+  await run(`manage:${repo}`, async () => {
+    await invoke("hide_repo", { repo, hidden: true });
+    await loadSettings();
+    toast(t("{name} tolto dall'elenco. Lo rimetti da Impostazioni.", { name: repo }));
+  });
+}
+
+async function deleteRepo(repo) {
+  const name = repo.split("/")[1];
+  const typed = el("input", { type: "text", autocomplete: "off", spellcheck: false, required: true });
+  const done = await ask({
+    title: t("Elimina {repo} da GitHub", { repo }), danger: true, action: t("Elimina per sempre"),
+    body: [p(t("Spariscono da GitHub i file, tutti i commit, le segnalazioni e le impostazioni. Da qui non si può tornare indietro. La copia su questo computer, se c'è, resta."), "warn"), field(t("Per confermare scrivi {name}", { name }), typed)],
+    submit: async () => { await invoke("delete_repo", { repo, typed: typed.value }); return true; },
+  });
+  if (!done) return;
+  toast(t("{repo} eliminato da GitHub", { repo }));
+  loadRepos();
+}
+
 /** I campi per un repo nuovo: di chi è, come si chiama, chi lo vede. */
 function repoFields(account, name) {
   const owners = state.overview.accounts.flatMap((a) => a.owners.map((o) => ({ owner: o, account: a.name, own: o.toLowerCase() === a.login.toLowerCase() })));
@@ -532,10 +644,232 @@ async function send(x) {
   if (notes) ask({ title: t("Caricato senza i file tolti"), body: [p(notes, "text")], action: "OK", notice: true });
 }
 const push = (x) => gitWork(x, async () => { await send(x); toast(t("{project}: commit caricati", { project: x.name })); });
-const pull = (x) => gitWork(x, async () => {
-  const n = await invoke("pull", { path: x.path });
-  toast(n ? `${x.name}: ${count(n, t("commit scaricato"), t("commit scaricati"))}` : t("{project} è già aggiornato", { project: x.name }));
-});
+const pull = (x) => join(x, "pull", {}, (n) => (n ? `${x.name}: ${count(n, t("commit scaricato"), t("commit scaricati"))}` : t("{project} è già aggiornato", { project: x.name })));
+
+/** Un'unione. Se due parti hanno cambiato le stesse righe chiede se scegliere adesso cosa tenere. */
+async function join(x, cmd, args, done) {
+  let out = null;
+  await gitWork(x, async () => { out = await invoke(cmd, { path: x.path, keep: false, ...args }); });
+  if (!out) return;
+  if (!out.conflict) { toast(done(out.commits)); return; }
+  const [text, files] = out.conflict;
+  const go = await ask({
+    title: t("Le stesse righe sono cambiate da due parti"),
+    body: [p(text, "text"), p(files === 1 ? t("C'è 1 file su cui decidere. Puoi annullare in qualunque momento.") : t("Ci sono {n} file su cui decidere. Puoi annullare in qualunque momento.", { n: files }), "soft")],
+    action: t("Scegli cosa tenere"),
+  });
+  if (!go) return;
+  state.open.add(x.path);
+  await gitWork(x, () => invoke(cmd, { path: x.path, ...args, keep: true }));
+  solve(x);
+}
+
+/** Scarica gli aggiornamenti di tutti i progetti, pochi per volta, e alla fine dice com'è andata. */
+async function pullAll() {
+  const todo = (state.projects || []).filter((x) => x.work?.branch && x.work.remote && !x.work.merging && x.reason !== "unreadable");
+  const news = [], problems = [];
+  await run("pull-all", async () => {
+    const queue = [...todo];
+    const worker = async () => {
+      for (let x = queue.shift(); x; x = queue.shift()) {
+        if (state.busy.has(x.path)) continue;
+        state.busy.add(x.path);
+        render();
+        try {
+          const out = await invoke("pull", { path: x.path, keep: false });
+          if (out.conflict) problems.push([x.name, t("le stesse righe sono cambiate anche qui: aprilo e premi «Pull» per scegliere cosa tenere.")]);
+          else if (out.commits) news.push(`${x.name}: ${count(out.commits, t("commit scaricato"), t("commit scaricati"))}`);
+        } catch (err) { problems.push([x.name, String(err)]); }
+        state.busy.delete(x.path);
+        await reread(x.path).catch(() => {});
+        render();
+      }
+    };
+    await Promise.all([1, 2, 3, 4].map(worker));
+  });
+  if (!problems.length) {
+    toast(news.length ? (news.length === 1 ? news[0] : t("{n} progetti aggiornati", { n: news.length })) : t("Era già tutto aggiornato"));
+    return;
+  }
+  ask({
+    title: t("Pull di tutti i progetti"),
+    body: [
+      news.length > 0 && el("div", {}, news.map((n) => p(n, "text"))),
+      el("ul", { class: "outcome" }, problems.map(([name, text]) => el("li", {}, el("strong", { textContent: name }), p(text, "soft text")))),
+    ].filter(Boolean),
+    action: "OK", notice: true,
+  });
+}
+
+// ------------------------------------------------------------ vedere e tornare indietro
+
+/** Le modifiche riga per riga: aggiunte, tolte e un po' di contorno. */
+function diffView(diff) {
+  if (!diff.files.length) return p(t("Non ci sono righe da mostrare: è cambiato solo il nome o un permesso."), "soft");
+  const names = { "+": t("aggiunta"), "-": t("tolta") };
+  return el("div", { class: "diff", tabIndex: 0 },
+    diff.files.map((f) => el("section", {},
+      el("h3", { class: "text", textContent: f.path }),
+      f.binary ? p(t("Immagine, documento o file molto grande: non si può mostrare riga per riga."), "soft")
+        : !f.lines.length ? p(t("File vuoto, o cambiato solo nei permessi."), "soft")
+          : el("div", { class: "lines" }, f.lines.map((l) => el("div", { class: { "+": "plus", "-": "minus", "@": "jump" }[l.kind] || "", "aria-label": names[l.kind] ? `${names[l.kind]}: ${l.text}` : false }, l.kind === "@" ? "⋯" : el("span", { textContent: l.text || " " })))),
+      f.cut && p(t("Il resto è troppo lungo per mostrarlo qui."), "soft"))),
+    diff.more > 0 && p(t("e altri {n} file", { n: diff.more }), "soft"));
+}
+
+const canDiscard = (c) => !["nested", "submodule", "conflict"].includes(c.kind);
+
+async function showChange(x, c) {
+  let diff = null;
+  await run(`look:${x.path}`, async () => { diff = await invoke("look", { path: x.path, what: c.path, commit: false }); });
+  if (!diff) return;
+  await ask({
+    title: t("Cosa è cambiato"), wide: true,
+    body: [diffView(diff), canDiscard(c) && btn(t("Scarta queste modifiche…"), () => { dialog.close(); discard(x, [c]); })].filter(Boolean),
+    action: t("Chiudi"), notice: true,
+  });
+}
+
+async function discard(x, list) {
+  const done = await ask({
+    title: list.length === 1 ? t("Scarta le modifiche a un file") : t("Scarta le modifiche a {n} file", { n: list.length }),
+    body: [
+      p(list.slice(0, 8).map((c) => c.path).concat(list.length > 8 ? [t("e altri {n} file", { n: list.length - 8 })] : []).join("\n"), "text"),
+      p(t("I file tornano com'erano nell'ultimo commit, e quelli nuovi spariscono dal progetto. La versione di adesso va nel Cestino, da dove puoi riprenderla."), "text"),
+    ],
+    action: t("Scarta"), danger: true,
+    submit: async () => { await invoke("discard", { path: x.path, files: list.map((c) => c.path) }); return true; },
+  });
+  await gitWork(x, async () => {});
+  if (done) toast(list.length === 1 ? t("Modifiche scartate: la versione di prima è nel Cestino") : t("{n} file scartati: le versioni di prima sono nel Cestino", { n: list.length }));
+}
+
+async function showHistory(x) {
+  let list = null;
+  await run(`history:${x.path}`, async () => { list = await invoke("history", { path: x.path }); });
+  if (!list) return;
+  const act = (text, work) => btn(text, () => { dialog.close(); work(); });
+  await ask({
+    title: t("Commit di {project}", { project: x.name }), wide: true,
+    body: [list.length ? el("ul", { class: "branches" }, list.map((c, i) => el("li", {},
+      el("div", { class: "grow" }, el("strong", { class: "text", textContent: c.title || t("Senza messaggio"), title: c.title }),
+        el("div", { class: "soft", textContent: [c.author, ago(c.when), !c.online && t("da caricare")].filter(Boolean).join(", ") })),
+      act(t("Vedi"), () => showCommit(x, c)),
+      act(t("Annulla…"), () => undo(x, c, i === 0 && !c.online)))))
+      : p(t("Non c'è ancora nessun commit."), "soft")],
+    action: t("Chiudi"), notice: true,
+  });
+}
+
+async function showCommit(x, c) {
+  let diff = null;
+  await run(`look:${x.path}`, async () => { diff = await invoke("look", { path: x.path, what: c.id, commit: true }); });
+  if (!diff) return;
+  await ask({
+    title: c.title || t("Senza messaggio"), wide: true,
+    body: [p([c.author, ago(c.when), c.id.slice(0, 7)].filter(Boolean).join(", "), "soft text"), diffView(diff),
+      btn(t("Torna ai commit"), () => { dialog.close(); showHistory(x); })],
+    action: t("Chiudi"), notice: true,
+  });
+}
+
+/** L'ultimo commit non caricato si toglie; gli altri si annullano con un commit contrario. */
+async function undo(x, c, last) {
+  const done = await ask({
+    title: t("Annulla «{title}»", { title: c.title }),
+    body: last ? [c.merge ? p(t("Il progetto torna a prima di questa unione. I commit uniti restano nel loro ramo, le scelte fatte sui conflitti si perdono."), "text")
+      : p(t("Il commit sparisce e le sue modifiche tornano tra quelle da salvare: i file non cambiano."), "text")]
+      : [p(t("Aggiungo un commit nuovo che fa il contrario di questo. La cronologia resta intatta, quindi va bene anche se il commit è già su GitHub."), "text"),
+        p(t("Su GitHub cambia solo quando premi «Push»."), "soft")],
+    action: t("Annulla il commit"),
+    submit: async () => {
+      if (!last) { await invoke("revert_commit", { path: x.path, id: c.id }); return true; }
+      const message = await invoke("undo_commit", { path: x.path, id: c.id });
+      const draft = draftOf(x);
+      if (!draft.box.value.trim()) draft.box.value = message;
+      return true;
+    },
+  });
+  await gitWork(x, async () => {});
+  if (done) toast(t("Annullato «{title}»", { title: c.title }));
+}
+
+// ------------------------------------------------------------ conflitti
+
+/** Un file alla volta, finché non resta niente da scegliere; poi si completa. */
+async function solve(x, only) {
+  for (;;) {
+    let list = null;
+    await run(x.path, async () => { list = await invoke("conflicts", { path: x.path }); });
+    if (!list) break;
+    const c = list.find((f) => f.path === only) || list[0];
+    only = null;
+    if (!c) { await endMerge(x, false); return; }
+    if (!(await solveFile(x, c, list.length))) break;
+  }
+  await gitWork(x, async () => {});
+}
+
+function solveFile(x, c, left) {
+  const here = t("La mia"), there = t("Quella in arrivo");
+  let answer = null;
+  const picks = [];
+  const group = (name, options, onpick) => el("div", { class: "row picks", role: "radiogroup", "aria-label": name },
+    options.map(([value, text]) => el("label", { class: "check" }, el("input", { type: "radio", name, onchange: () => onpick(value) }), el("span", { textContent: text }))));
+  const whole = [["mine", c.mine_gone ? t("Tienilo eliminato, come da me") : t("Tieni la mia")], ["theirs", c.theirs_gone ? t("Tienilo eliminato, come in arrivo") : t("Tieni quella in arrivo")]];
+  const body = [p(left === 1 ? t("È l'ultimo file da decidere.") : t("File da decidere: {n}", { n: left }), "soft")];
+  if (!c.parts) {
+    body.push(p(c.mine_gone || c.theirs_gone ? t("Da una parte il file è stato eliminato, dall'altra modificato.") : t("Questo file si può tenere solo intero, in una delle due versioni."), "text"),
+      group("whole", whole, (v) => { answer = v; }));
+  } else {
+    const points = el("div", { class: "diff", tabIndex: 0 });
+    const radios = [];
+    for (const [i, part] of c.parts.entries()) {
+      if (part.same !== undefined) {
+        const all = part.same.replace(/\n$/, "").split("\n");
+        // Del testo uguale basta quello vicino ai punti da scegliere.
+        const start = i === 0 ? [] : all.slice(0, 3), rest = all.slice(start.length);
+        const end = i === c.parts.length - 1 ? [] : rest.slice(-3);
+        const cut = rest.length > end.length;
+        points.append(el("div", { class: "lines" }, start.map((l) => el("div", {}, el("span", { textContent: l || " " }))), cut && el("div", { class: "jump", textContent: "⋯" }), end.map((l) => el("div", {}, el("span", { textContent: l || " " })))));
+        continue;
+      }
+      const n = picks.push(null) - 1;
+      const block = (title, text) => el("div", { class: "side" }, el("h3", { textContent: title }),
+        el("div", { class: "lines" }, text ? text.replace(/\n$/, "").split("\n").map((l) => el("div", {}, el("span", { textContent: l || " " }))) : el("div", { class: "jump", textContent: t("niente") })));
+      const mine = block(here, part.choice.mine), theirs = block(there, part.choice.theirs);
+      const choose = (v) => { picks[n] = v; mine.classList.toggle("out", v === "theirs"); theirs.classList.toggle("out", v === "mine"); };
+      const row = group(`p${n}`, [["mine", here], ["theirs", there], ["both", t("Tutte e due")]], choose);
+      radios.push((v) => { row.querySelectorAll("input")[v === "mine" ? 0 : 1].checked = true; choose(v); });
+      points.append(el("section", { class: "point" }, mine, theirs, row));
+    }
+    const every = (v) => radios.forEach((set) => set(v));
+    body.push(points, el("div", { class: "row" },
+      picks.length > 1 && btn(t("Tieni sempre la mia"), () => every("mine")),
+      picks.length > 1 && btn(t("Tieni sempre quella in arrivo"), () => every("theirs")),
+      c.edited && el("label", { class: "check" }, el("input", { type: "checkbox", onchange: (e) => { answer = e.target.checked ? "disk" : null; } }), el("span", { textContent: t("L'ho già sistemato in un editor: usa il file com'è adesso") }))));
+  }
+  return ask({
+    title: c.path, wide: true, body, action: left === 1 ? t("Salva e completa") : t("Salva e continua"),
+    submit: async () => {
+      if (!answer && (!picks.length || picks.includes(null))) throw t("Scegli cosa tenere in ogni punto.");
+      await invoke("resolve", { path: x.path, file: c.path, answer: answer || { parts: picks } });
+      return true;
+    },
+  });
+}
+
+async function endMerge(x, cancel) {
+  if (cancel && !(await ask({
+    title: t("Annulla l'unione"),
+    body: [p(t("Il progetto torna com'era prima di unire. Le scelte fatte finora si perdono."), "text")],
+    action: t("Torna a prima"), danger: true,
+  }))) return;
+  await gitWork(x, async () => {
+    await invoke("end_merge", { path: x.path, cancel });
+    toast(cancel ? t("Unione annullata, è tutto come prima") : t("Unione completata"));
+  });
+}
 
 /** I rami del progetto: crearne uno, passare a un altro, unirli, eliminarli. */
 async function showBranches(x) {
@@ -600,15 +934,12 @@ async function mergeBranch(x, from, into, away) {
     body: [
       p(t("I commit di {from} entrano in {into}. Su GitHub non cambia niente finché non premi «Push».", { from, into }), "text"),
       away && p(t("Alla fine il progetto resta sul ramo {into}.", { into }), "soft"),
-      p(t("Se i due rami cambiano le stesse righe, rimetto tutto com'era e te lo dico."), "soft"),
+      p(t("Se i due rami cambiano le stesse righe, scegli tu cosa tenere."), "soft"),
     ].filter(Boolean),
     action: t("Unisci"),
   });
   if (!go) return;
-  await gitWork(x, async () => {
-    const n = await invoke("merge_branch", { path: x.path, name: away ? into : from, into: away });
-    toast(n ? t("{from} unito in {into}", { from, into }) : t("{into} aveva già tutto", { into }));
-  });
+  await join(x, "merge_branch", { name: away ? into : from, into: away }, (n) => (n ? t("{from} unito in {into}", { from, into }) : t("{into} aveva già tutto", { into })));
 }
 
 async function deleteBranch(x, b) {
@@ -635,13 +966,20 @@ function workBox(x) {
   if (!w) return null;
   if (state.busy.has(x.path)) return p(t("Attendi… Se c'è qualcosa da decidere si apre una finestra."), "soft");
   if (!state.overview.active) return p(t("Attiva ghswitch per fare commit e caricare con l'account giusto."), "soft");
+  if (w.merging) {
+    const left = w.changes.filter((c) => c.kind === "conflict");
+    return el("div", { class: "work" },
+      p(left.length ? t("C'è un'unione da finire: due parti hanno cambiato le stesse righe di questi file.") : t("Le scelte sono fatte: manca solo di completare l'unione."), "warn"),
+      left.length > 0 && el("ul", { class: "files", key: `files:${x.path}` }, left.map((c) => el("li", { class: "file" }, el("span", { class: "grow", textContent: c.path, title: c.path }), btn(t("Scegli…"), () => solve(x, c.path))))),
+      el("div", { class: "row" }, btn(left.length ? t("Scegli cosa tenere") : t("Completa l'unione"), () => (left.length ? solve(x) : endMerge(x, false)), "primary"), btn(t("Annulla l'unione…"), () => endMerge(x, true))));
+  }
   if (!w.branch) return el("div", { class: "work" },
     p(t("Il progetto non è su un ramo: di solito succede quando si scarica una versione precisa. Crea un ramo da qui per tenere le tue modifiche."), "warn"),
     el("div", { class: "row" }, btn(t("Nuovo ramo…"), () => newBranch(x, null), "primary"), btn(t("Rami…"), () => showBranches(x))));
   const others = isOthers(x);
   const parts = [others && p(t("Questo progetto è collegato a {repo}, che non è di un tuo account: puoi scaricarne gli aggiornamenti, ma non caricarci niente. Se ci lavori tu, crea un repo tuo.", { repo: x.repo }), "soft text"),
     !w.remote && p(t("Questo progetto è solo sul computer. «Metti su GitHub» crea il repo e lo carica."), "soft"),
-    el("div", { class: "branch" }, icon("branch"), el("span", { textContent: t("Ramo {branch}", { branch: w.branch }) }), btn(t("Rami…"), () => showBranches(x)))];
+    el("div", { class: "branch" }, icon("branch"), el("span", { textContent: t("Ramo {branch}", { branch: w.branch }) }), btn(t("Rami…"), () => showBranches(x)), btn(t("Commit fatti…"), () => showHistory(x)))];
   if (w.changes.length) {
     const draft = draftOf(x), kinds = KINDS();
     const picked = w.changes.filter((c) => isPicked(draft, c)).length;
@@ -656,14 +994,15 @@ function workBox(x) {
     const taken = w.changes.slice(SHOWN).filter((c) => isPicked(draft, c)).length;
     parts.push(
       el("label", { class: "check" }, all, el("span", { textContent: w.changes.length === 1 ? t("{picked} di 1 file modificato", { picked }) : t("{picked} di {total} file modificati", { picked, total: w.changes.length }) })),
-      el("ul", { class: "files", key: `files:${x.path}` }, w.changes.slice(0, SHOWN).map((c) => el("li", {}, el("label", { class: "check" },
+      el("ul", { class: "files", key: `files:${x.path}` }, w.changes.slice(0, SHOWN).map((c) => el("li", { class: "file" }, el("label", { class: "check" },
         el("input", { type: "checkbox", "aria-label": c.path, checked: isPicked(draft, c), disabled: c.kind === "nested", onchange: (e) => {
           if (e.target.checked) { draft.off.delete(c.path); draft.on.add(c.path); }
           else { draft.off.add(c.path); draft.on.delete(c.path); }
           render();
         } }),
         el("span", { textContent: c.path }),
-        el("span", { class: c.kind === "conflict" ? "bad" : "soft", textContent: kinds[c.kind] })))),
+        el("span", { class: c.kind === "conflict" ? "bad" : "soft", textContent: kinds[c.kind] })),
+        !["nested", "submodule"].includes(c.kind) && el("button", { type: "button", class: "link", textContent: t("Vedi"), "aria-label": t("Vedi cosa è cambiato in {file}", { file: c.path }), onclick: () => showChange(x, c) }))),
         more > 0 && el("li", { class: "soft", textContent: t("e altri {more}, di cui {taken} nel commit", { more, taken }) })),
       draft.box);
   }
@@ -671,6 +1010,10 @@ function workBox(x) {
   if (w.changes.length) {
     if (w.remote && !others) buttons.push(btn(t("Commit e push"), () => commit(x, true), "primary"));
     buttons.push(btn(w.remote && !others ? t("Solo commit") : t("Commit"), () => commit(x, false), w.remote ? "" : "primary"));
+  }
+  if (w.changes.length) {
+    const chosen = w.changes.filter((c) => isPicked(draftOf(x), c) && canDiscard(c));
+    if (chosen.length) buttons.push(btn(t("Scarta…"), () => discard(x, chosen)));
   }
   if (others) buttons.push(btn(t("Crea un repo tuo…"), () => makeMine(x), "primary"));
   if (w.remote && w.ahead && !others) buttons.push(btn(t("Push ({n})", { n: w.ahead }), () => push(x), w.changes.length ? "" : "primary"));
@@ -711,6 +1054,7 @@ function stageOf(x) {
   if (inTrouble(x)) return { branch: "broken", text: t("C'è qualcosa da sistemare") };
   if (!w) return { branch: "local", text: x.repo ? t("Stato non disponibile") : t("Non è ancora su GitHub") };
   if (!w.remote) return { branch: "local", text: t("Non è ancora su GitHub") };
+  if (w.merging) return { branch: "broken", text: t("C'è un'unione da finire") };
   if (isOthers(x) && w.ahead) return { branch: "ahead", text: t("Hai commit tuoi: per caricarli serve un repo tuo") };
   if (w.changes.some((c) => c.kind !== "nested")) return { branch: "changed", text: t("Ci sono modifiche da mettere in un commit") };
   if (w.ahead) return { branch: "ahead", text: t("Ci sono commit da caricare") };
@@ -721,6 +1065,7 @@ function stageOf(x) {
 /** Sulla riga, il passo successivo: commit, push o collegamento a GitHub. */
 function quickAction(x) {
   const w = x.work;
+  if (w.merging) return btn(t("Finisci l'unione…"), () => { state.open.add(x.path); render(); }, "tint");
   if (!w.remote) return btn(t("Metti su GitHub…"), () => publish(x));
   if (w.changes.some((c) => c.kind !== "nested")) return btn(t("Commit…"), () => { state.open.add(x.path); render(); draftOf(x).box.focus(); });
   if (w.ahead) return isOthers(x) ? btn(t("Crea un repo tuo…"), () => makeMine(x)) : btn(t("Push"), () => push(x), "tint");
@@ -759,10 +1104,12 @@ function stop(x) {
     el("div", { class: "row" },
       x.repo && !isOthers(x) && btn(t("Cambia proprietario"), () => changeOwner(x)),
       x.repo && !isOthers(x) && x.account && btn(t("Cambia nome…"), () => renameRepo(x.repo, x)),
+      x.repo && !isOthers(x) && x.account && btn(t("Gestisci repo…"), () => manageRepo(x.repo, x)),
       isOthers(x) && !x.account && btn(t("È di un mio account"), () => assignOwner(ownerOf(x))),
       !isOthers(x) && x.account && x.work?.branch && !oldEmails && btn(t("Correggi i commit…"), () => fixHistory(x)),
       btn(t("Mostra cartella"), () => invoke("reveal", { path: x.path }).catch(showError)),
-      x.repo && btn(t("Apri su GitHub"), () => invoke("open_github", { page: x.repo }).catch(showError))));
+      x.repo && btn(t("Apri su GitHub"), () => invoke("open_github", { page: x.repo }).catch(showError)),
+      btn(t("Togli dall'elenco…"), () => hideProject(x))));
   return el("li", { key: x.path }, bar, ...fixes, panel);
 }
 
@@ -783,6 +1130,7 @@ function projectsPage() {
     troubled > 0 && el("label", { class: "check toggle" },
       el("input", { id: "trouble", type: "checkbox", checked: state.onlyTrouble, onchange: (e) => { state.onlyTrouble = e.target.checked; render(); } }),
       el("span", { textContent: t("Da sistemare ({n})", { n: troubled }) })),
+    all.length > 1 && state.overview.active && Object.assign(btn(state.busy.has("pull-all") ? t("Attendi…") : t("Pull di tutti"), pullAll), { disabled: state.busy.has("pull-all") }),
     searchField(search), refreshButton("rescan", state.scanning, scan),
     el("button", { type: "button", class: "btn square", id: "add", title: t("Aggiungi progetto"), "aria-label": t("Aggiungi progetto"), onclick: addProject }, icon("plus")));
   if (state.projectsError) return [head, p(state.projectsError, "bad text")];
@@ -847,7 +1195,8 @@ function githubPage() {
   const local = new Map();
   for (const x of state.projects || []) for (const r of x.repos) if (!local.has(r)) local.set(r, x);
   const q = state.repoQuery.trim().toLowerCase();
-  const list = state.repos.repos.filter((r) => (!q || r.full_name.toLowerCase().includes(q)) && (!state.repoAccount || r.accounts.includes(state.repoAccount)));
+  const hidden = new Set((settings?.hidden_repos || []).map((r) => r.toLowerCase()));
+  const list = state.repos.repos.filter((r) => !hidden.has(r.full_name.toLowerCase()) && (!q || r.full_name.toLowerCase().includes(q)) && (!state.repoAccount || r.accounts.includes(state.repoAccount)));
   const rows = list.map((r) => {
     const here = local.get(r.full_name.toLowerCase());
     const busy = state.busy.has(`clone:${r.full_name}`);
@@ -855,8 +1204,8 @@ function githubPage() {
       el("span", { class: "avatars", role: "img", "aria-label": t("Account: {names}", { names: r.accounts.join(", ") }), title: r.accounts.join(", ") }, r.accounts.slice(0, 2).map((a) => avatar(a))),
       el("span", { class: "names" },
         el("button", { type: "button", class: "link name", title: t("Apri {repo} su GitHub", { repo: r.full_name }), textContent: r.full_name, onclick: () => invoke("open_github", { page: r.full_name }).catch(showError) }),
-        el("span", { class: "sub" }, r.private && icon("lock"), [r.private ? t("Privato") : t("Pubblico"), ago(Date.parse(r.updated_at) / 1000)].filter(Boolean).join(", "))),
-      canRename(r) && btn(t("Cambia nome…"), () => renameRepo(r.full_name, here)),
+        el("span", { class: "sub" }, r.private && icon("lock"), [r.private ? t("Privato") : t("Pubblico"), r.archived && t("archiviato"), ago(Date.parse(r.updated_at) / 1000)].filter(Boolean).join(", "))),
+      canRename(r) && btn(t("Gestisci…"), () => manageRepo(r.full_name, here)),
       here ? btn(t("Mostra cartella"), () => invoke("reveal", { path: here.path }).catch(showError))
         : Object.assign(btn(busy ? t("Scarico…") : t("Scarica"), () => download(r), "tint"), { disabled: busy }));
   });
@@ -961,7 +1310,8 @@ function accountCard(a) {
   return el("section", { key: a.name, class: "section account" }, el("div", { class: "group" },
     el("div", { class: "who" }, avatar(a.name, "big"),
       el("div", { class: "names" }, el("h2", { class: "badge", textContent: a.name }), el("span", { class: "soft", textContent: a.login })),
-      a.is_default && el("span", { class: "pill", textContent: t("Predefinito") })),
+      a.is_default && el("span", { class: "pill", textContent: t("Predefinito"),
+        title: t("L'account che firma i commit dei progetti non ancora su GitHub. Per gli altri lo sceglie il proprietario del repo.") })),
     fact(t("Nome nei commit"), a.commit_name),
     fact(t("Email nei commit"), a.commit_email),
     fact(t("Gestisce i progetti di"), a.owners.join(", ") || t("nessuno")),
@@ -1117,6 +1467,15 @@ const setLanguage = (code) => run("language", async () => {
   scan(); // anche i problemi trovati sono scritti nella lingua di prima
 });
 
+const otherAgent = () => {
+  const text = el("textarea", { readOnly: true, rows: 11, class: "code", value: settings.agent_config, "aria-label": t("Configurazione"), onfocus: () => text.select() });
+  return ask({
+    title: t("Collega un altro agente"), action: t("Chiudi"), notice: true, wide: true,
+    body: [p(t("Vale per ogni agente che usa il protocollo MCP, come Cursor. Copia questo testo nella sua configurazione."), "text"), text,
+      btn(t("Copia"), () => { text.select(); if (document.execCommand("copy")) toast(t("Copiato")); })],
+  });
+};
+
 function settingsPage() {
   const head = pageHead(t("Impostazioni"));
   if (!settings) return [head];
@@ -1144,12 +1503,42 @@ function settingsPage() {
       settings.roots.map((path) => el("div", { class: "folder", key: path }, place("folder"),
         el("span", { class: "grow", textContent: path, title: path }),
         btn(t("Togli"), async () => { await change("remove_root", { path }); scan(); })))),
+    settings.hidden.length + settings.hidden_repos.length > 0 && el("section", { class: "section group" },
+      setting(t("Tolti dall'elenco"), p(t("Non li mostro, ma sono ancora al loro posto."), "soft")),
+      settings.hidden.map((path) => el("div", { class: "folder", key: path }, place("folder"), el("span", { class: "grow", textContent: path, title: path }),
+        btn(t("Rimetti"), async () => { await change("hide_project", { path, hidden: false }); scan(); }))),
+      settings.hidden_repos.map((repo) => el("div", { class: "folder", key: repo }, place("cloud"), el("span", { class: "grow", textContent: repo, title: repo }),
+        btn(t("Rimetti"), () => change("hide_repo", { repo, hidden: false }))))),
+    el("section", { class: "section group" },
+      setting(t("Agenti AI"), p(t("Collega Claude o Codex e chiedi a parole: trovare incongruenze, fare commit, push e pull con l'account giusto. Quello che guardano arriva al servizio dell'agente. Non vedono i token, e non possono eliminare, rendere pubblico o approvare segreti: quello resta a te."), "soft"),
+        btn(t("Altri agenti…"), otherAgent)),
+      settings.agents.map((a) => el("div", { class: "folder", key: a.id }, avatar(a.name), el("span", { class: "grow", textContent: a.name }),
+        a.state === "on" && el("span", { class: "state" }, icon("check", "ok"), el("span", { class: "ok", textContent: t("Collegato") })),
+        a.state === "on" ? btn(t("Scollega"), () => change("connect_agent", { id: a.id, on: false }))
+          : btn(a.state === "old" ? t("Ricollega") : t("Collega"), async () => {
+            let done = false;
+            await run("settings", async () => { await invoke("connect_agent", { id: a.id, on: true }); done = true; await loadSettings(); });
+            if (done) toast(t("Collegato. Chiudi e riapri {name} per usarlo.", { name: a.name }));
+          }, "tint")))),
     el("div", { class: "version" }, branch("logo", "logo"), el("span", { textContent: `ghswitch ${settings.version}` }))];
 }
 
 // ------------------------------------------------------------ cornice
 
+/** Una volta all'avvio e poi ogni giorno. Se non si riesce a sapere, non si dice niente. */
+let newVersion = null;
+async function checkVersion() {
+  try { newVersion = await invoke("new_version"); } catch { return; }
+  if (newVersion) render();
+}
+setInterval(checkVersion, 24 * 3600 * 1000);
+const versionNotice = () => newVersion && el("div", { class: "notice" }, branch("logo"), p(t("È uscita la versione {version} di ghswitch.", { version: newVersion.version })),
+  btn(t("Più tardi"), () => { newVersion = null; render(); }), btn(t("Vai a scaricarla"), () => invoke("open_download", { page: newVersion.page }).catch(showError), "primary"));
+
 function notices() {
+  return [versionNotice(), ...warnings()].filter(Boolean);
+}
+function warnings() {
   const { accounts, active, repairs } = state.overview;
   if (!accounts.length || state.page === "accounts" && state.adding) return [];
   if (!active && state.page !== "settings") {
@@ -1177,9 +1566,6 @@ function render() {
     if (here) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     if (b.id !== "status") b.disabled = !accounts.length && ["projects", "github"].includes(b.dataset.page);
   }
-  document.getElementById("default").replaceChildren(...(accounts.length > 1 ? [
-    el("span", { textContent: t("Account predefinito") }),
-    popup(accountSelect(accounts.find((a) => a.is_default)?.name ?? "", t("Account predefinito"), makeDefault, accounts.some((a) => a.is_default) ? [] : [["", t("Scegli")]]))] : []));
   const status = document.getElementById("status");
   status.textContent = repairs.length ? t("Da riparare") : active ? t("Attivo") : t("Non attivo");
   status.className = repairs.length ? "repair" : active ? "on" : "";
@@ -1195,7 +1581,7 @@ function render() {
   main.replaceChildren(head, el("div", { class: "content" }, notices(), content));
   main.scrollTop = scroll;
   for (const n of main.querySelectorAll(".files")) n.scrollTop = lists.get(n.dataset.key) || 0;
-  const back = inForm || (key && [...document.querySelectorAll("nav select, main button, main select, main input, main textarea")].find((n) => keyOf(n) === key));
+  const back = inForm || (key && [...document.querySelectorAll("main button, main select, main input, main textarea")].find((n) => keyOf(n) === key));
   if (back) {
     back.focus({ preventScroll: true });
     if (caret !== null) back.setSelectionRange(caret, caret);
@@ -1233,4 +1619,4 @@ addEventListener("keydown", (e) => {
 
 onLanguage = () => { day = new Intl.RelativeTimeFormat(language.code, { numeric: "auto" }); };
 
-invoke("language").then(useLanguage).then(loadOverview).then(() => go(state.overview.accounts.length ? "projects" : "accounts"));
+invoke("language").then(useLanguage).then(loadOverview).then(() => go(state.overview.accounts.length ? "projects" : "accounts")).then(() => { loadSettings(); checkVersion(); });

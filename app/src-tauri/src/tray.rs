@@ -25,6 +25,10 @@ impl Recent {
         *lock(&self.paths) = list.iter().map(|p| PathBuf::from(&p.path)).collect();
     }
 
+    pub fn forget(&self, project: &Path) {
+        lock(&self.paths).retain(|p| p != project);
+    }
+
     fn latest(&self) -> Option<PathBuf> {
         lock(&self.paths)
             .iter()
@@ -215,8 +219,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         // Prima ricerca dei progetti: solo con degli account (senza, l'app non deve ancora leggere niente).
         let has_accounts = || api::overview().is_ok_and(|o| !o.accounts.is_empty());
         if has_accounts() {
-            let roots = crate::settings::Settings::load().effective_roots();
-            if let Ok(list) = api::projects(&roots) {
+            if let Ok(list) = ghswitch::settings::Settings::load().projects() {
                 app.state::<Recent>().replace(&list);
             }
         }

@@ -62,7 +62,7 @@ fn create_work_merge_into_main_and_delete() {
     );
     assert!(!l.offline);
     assert!(delete(&dir, "lavoro", false, true).is_err()); // è quello attuale
-    assert_eq!(merge_into(&dir, "main").unwrap(), 1);
+    assert_eq!(merge_into(&dir, "main", false).unwrap(), 1);
     assert_eq!(on(&env, &dir), "main");
     assert!(dir.join("b.txt").exists() && dir.join("bozza.txt").exists());
 
@@ -86,14 +86,14 @@ fn a_conflict_puts_everything_back() {
     save(&env, &dir, "a.txt", "di main\n");
     let main = env.git(&dir, &["rev-parse", "main"]);
     assert!(
-        merge(&dir, "lavoro")
+        merge(&dir, "lavoro", false)
             .unwrap_err()
             .to_string()
             .contains("stesse righe")
     );
     assert_eq!(on(&env, &dir), "main");
     switch(&dir, "lavoro").unwrap();
-    assert!(merge_into(&dir, "main").is_err());
+    assert!(merge_into(&dir, "main", false).is_err());
     assert_eq!(on(&env, &dir), "lavoro");
     assert_eq!(env.git(&dir, &["rev-parse", "main"]), main);
     assert_eq!(env.git(&dir, &["status", "--porcelain"]), "");
@@ -107,13 +107,13 @@ fn a_true_merge_keeps_both_sides() {
     save(&env, &dir, "b.txt", "b");
     switch(&dir, "main").unwrap();
     save(&env, &dir, "c.txt", "c");
-    assert_eq!(merge(&dir, "lavoro").unwrap(), 1);
+    assert_eq!(merge(&dir, "lavoro", false).unwrap(), 1);
     assert!(dir.join("b.txt").exists() && dir.join("c.txt").exists());
     assert_eq!(
         env.git(&dir, &["log", "-1", "--format=%s"]),
         "Merge branch 'lavoro' into main"
     );
-    assert_eq!(merge(&dir, "lavoro").unwrap(), 0);
+    assert_eq!(merge(&dir, "lavoro", false).unwrap(), 0);
 }
 
 #[test]
@@ -133,7 +133,7 @@ fn unsaved_and_ignored_files_are_never_overwritten() {
             .contains(".env")
     );
     assert!(
-        merge(&dir, "lavoro")
+        merge(&dir, "lavoro", false)
             .unwrap_err()
             .to_string()
             .contains(".env")
@@ -143,7 +143,7 @@ fn unsaved_and_ignored_files_are_never_overwritten() {
     std::fs::write(dir.join("a.txt"), "in corso\n").unwrap();
     for e in [
         switch(&dir, "lavoro").unwrap_err(),
-        merge(&dir, "lavoro").unwrap_err(),
+        merge(&dir, "lavoro", false).unwrap_err(),
     ] {
         assert!(e.to_string().contains("fai prima il commit"), "{e}");
     }
@@ -182,7 +182,7 @@ fn a_downloaded_version_gets_a_branch_with_its_changes() {
     env.git(&dir, &["checkout", "-q", "v1"]);
     std::fs::write(dir.join("a.txt"), "mia modifica\n").unwrap();
     assert_eq!(list(&dir).unwrap().current, None);
-    assert!(merge(&dir, "main").is_err());
+    assert!(merge(&dir, "main", false).is_err());
     save(&env, &dir, "b.txt", "b");
     assert!(
         switch(&dir, "main")

@@ -121,7 +121,7 @@ fn projects_report_account_reason_and_problems_and_the_fixes_work() {
     env.repo("altrove", Some("https://gitlab.com/a/b.git"));
     env.git(&ok, &["config", "user.email", "e@x.it"]);
 
-    let all = api::projects(std::slice::from_ref(&env.work)).unwrap();
+    let all = api::projects(std::slice::from_ref(&env.work), &[]).unwrap();
     assert_eq!(all.len(), 4);
     let codes = |p: &Path| -> Vec<&str> {
         let v = api::project(p).unwrap();
@@ -413,13 +413,13 @@ fn pull_merges_and_undoes_a_conflict() {
     );
     env.git(&other, &["config", "user.name", "Altro"]);
     env.git(&other, &["config", "user.email", "a@x.it"]);
-    assert_eq!(work::pull(&repo).unwrap(), 0);
+    assert_eq!(work::pull(&repo, false).unwrap(), 0);
 
     // solo dal server: avanti veloce
     write(&other, "b.txt", "b\n");
     work::commit(&other, "b", &["b.txt".into()]).unwrap();
     work::push(&other).unwrap();
-    assert_eq!(work::pull(&repo).unwrap(), 1);
+    assert_eq!(work::pull(&repo, false).unwrap(), 1);
 
     // da tutte e due le parti, file diversi
     write(&other, "c.txt", "c\n");
@@ -429,18 +429,18 @@ fn pull_merges_and_undoes_a_conflict() {
     work::commit(&repo, "d", &["d.txt".into()]).unwrap();
     let e = work::push(&repo).unwrap_err().to_string();
     assert!(e.contains("«Pull»"), "{e}");
-    work::pull(&repo).unwrap();
+    work::pull(&repo, false).unwrap();
     work::push(&repo).unwrap();
 
     // stesse righe: si torna a prima
-    work::pull(&other).unwrap();
+    work::pull(&other, false).unwrap();
     write(&other, "a.txt", "loro\n");
     work::commit(&other, "loro", &["a.txt".into()]).unwrap();
     work::push(&other).unwrap();
     write(&repo, "a.txt", "mio\n");
     work::commit(&repo, "mio", &["a.txt".into()]).unwrap();
     let head = env.git(&repo, &["rev-parse", "HEAD"]);
-    let e = work::pull(&repo).unwrap_err().to_string();
+    let e = work::pull(&repo, false).unwrap_err().to_string();
     assert!(e.contains("stesse righe"), "{e}");
     assert_eq!(env.git(&repo, &["rev-parse", "HEAD"]), head);
     assert_eq!(
@@ -589,24 +589,24 @@ fn pull_never_overwrites_a_file_git_ignores_nor_stashes() {
     write(&repo, ".git/info/exclude", ".env\n");
     write(&repo, ".env", "mio");
     let env_file = || std::fs::read_to_string(repo.join(".env")).unwrap();
-    let e = work::pull(&repo).unwrap_err().to_string();
+    let e = work::pull(&repo, false).unwrap_err().to_string();
     assert!(e.contains(".env"), "{e}");
     write(&repo, "b.txt", "b");
     work::commit(&repo, "b", &["b.txt".into()]).unwrap(); // ora sarebbe un'unione vera
-    assert!(work::pull(&repo).is_err());
+    assert!(work::pull(&repo, false).is_err());
     assert_eq!(env_file(), "mio");
     std::fs::remove_file(repo.join(".env")).unwrap();
-    work::pull(&repo).unwrap();
+    work::pull(&repo, false).unwrap();
     assert_eq!(env_file(), "loro");
 
     work::push(&repo).unwrap();
-    work::pull(&other).unwrap();
+    work::pull(&other, false).unwrap();
     write(&other, "a.txt", "loro");
     work::commit(&other, "a", &["a.txt".into()]).unwrap();
     work::push(&other).unwrap();
     env.git(&repo, &["config", "merge.autostash", "true"]);
     write(&repo, "a.txt", "mio");
-    assert!(work::pull(&repo).is_err());
+    assert!(work::pull(&repo, false).is_err());
     assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap(), "mio");
 }
 
@@ -724,9 +724,9 @@ fn a_project_linked_to_a_repo_with_a_readme_can_be_merged_and_pushed() {
     work::commit(&repo, "mio", &["mio".into()]).unwrap();
     let e = work::push(&repo).unwrap_err().to_string();
     assert!(e.contains("«Pull»"), "{e}");
-    assert_eq!(work::pull(&repo).unwrap(), 1);
+    assert_eq!(work::pull(&repo, false).unwrap(), 1);
     work::push(&repo).unwrap();
-    assert_eq!(work::pull(&first).unwrap(), 2);
+    assert_eq!(work::pull(&first, false).unwrap(), 2);
 }
 
 #[test]

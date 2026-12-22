@@ -505,6 +505,17 @@ pub fn repair() -> Result<()> {
     hooks::install_shims()
 }
 
+/// Senza ghswitch attivo git userebbe firma e accesso di prima: meglio non fare niente.
+pub fn ensure_active() -> Result<()> {
+    if !overview()?.active {
+        bail!(
+            "{}",
+            tr!("Prima attiva ghswitch: altrimenti git userebbe l'account sbagliato.")
+        );
+    }
+    Ok(())
+}
+
 // ------------------------------------------------------------- progetti
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -626,10 +637,11 @@ fn repos_under(roots: &[PathBuf]) -> Vec<PathBuf> {
     paths
 }
 
-/// I progetti sotto le cartelle date, dal più recente. Più repo alla volta: ognuno lancia diversi `git`.
-pub fn projects(roots: &[PathBuf]) -> Result<Vec<ProjectView>> {
+/// I progetti sotto le cartelle date tranne `hidden`, dal più recente. Più repo alla volta: ognuno lancia diversi `git`.
+pub fn projects(roots: &[PathBuf], hidden: &[PathBuf]) -> Result<Vec<ProjectView>> {
     let store = AccountStore::load()?;
-    let paths = repos_under(roots);
+    let mut paths = repos_under(roots);
+    paths.retain(|p| !hidden.contains(p));
     let next = AtomicUsize::new(0);
     let out = Mutex::new(Vec::with_capacity(paths.len()));
     let workers = std::thread::available_parallelism()
@@ -826,6 +838,7 @@ pub fn make_mine(path: &Path, owner: &str, repo: &str, private: bool) -> Result<
 pub struct RemoteRepo {
     pub full_name: String,
     pub private: bool,
+    pub archived: bool,
     pub updated_at: String,
     /// Account che lo vedono.
     pub accounts: Vec<String>,
@@ -855,6 +868,7 @@ pub fn github_repos() -> Result<RepoList> {
                             repos.push(RemoteRepo {
                                 full_name: r.full_name.clone(),
                                 private: r.private,
+                                archived: r.archived,
                                 updated_at: r.updated_at.clone(),
                                 accounts: Vec::new(),
                             });

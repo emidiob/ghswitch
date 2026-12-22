@@ -1,8 +1,9 @@
-//! Impostazioni dell'app (`<config>/app.json`): le cartelle in cui cercare i progetti.
+//! Impostazioni (`<config>/app.json`): dove cercare i progetti e cosa non mostrare nell'elenco.
 
+use crate::api::{self, ProjectView};
+use crate::lang::tr;
+use crate::paths;
 use anyhow::{Context, Result, bail};
-use ghswitch::lang::tr;
-use ghswitch::paths;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -11,6 +12,10 @@ use std::path::{Path, PathBuf};
 pub struct Settings {
     /// Vuoto = la cartella dell'utente.
     pub roots: Vec<PathBuf>,
+    /// Progetti tolti dall'elenco: restano sul disco e ghswitch continua a dargli l'account giusto.
+    pub hidden: Vec<PathBuf>,
+    /// Repo tolti dall'elenco di GitHub (`proprietario/nome`).
+    pub hidden_repos: Vec<String>,
 }
 
 fn file() -> PathBuf {
@@ -40,6 +45,37 @@ impl Settings {
         }
     }
 
+    /// I progetti da mostrare, dal più recente.
+    pub fn projects(&self) -> Result<Vec<ProjectView>> {
+        api::projects(&self.effective_roots(), &self.hidden)
+    }
+
+    pub fn hide(&mut self, project: &Path) -> Result<()> {
+        if !self.hidden.iter().any(|p| p == project) {
+            self.hidden.push(project.to_path_buf());
+        }
+        self.save()
+    }
+
+    pub fn unhide(&mut self, project: &Path) -> Result<()> {
+        if !self.hidden.iter().any(|p| p == project) {
+            return Ok(());
+        }
+        self.hidden.retain(|p| p != project);
+        self.save()
+    }
+
+    pub fn hide_repo(&mut self, full: &str) -> Result<()> {
+        self.hidden_repos.retain(|r| !r.eq_ignore_ascii_case(full));
+        self.hidden_repos.push(full.to_string());
+        self.save()
+    }
+
+    pub fn unhide_repo(&mut self, full: &str) -> Result<()> {
+        self.hidden_repos.retain(|r| !r.eq_ignore_ascii_case(full));
+        self.save()
+    }
+
     pub fn add_root(&mut self, dir: &Path) -> Result<()> {
         if !dir.is_dir() {
             bail!("{}", tr!("Non trovo la cartella {}.", dir.display()));
@@ -50,8 +86,9 @@ impl Settings {
         self.save()
     }
 
-    /// Aggiunge `dir` alle cartelle in cui cercare, se non sta già sotto una di quelle.
+    /// Fa comparire `dir` nell'elenco: la aggiunge alle cartelle in cui cercare, se non sta già sotto una di quelle.
     pub fn include(&mut self, dir: &Path) -> Result<()> {
+        self.unhide(dir)?;
         let roots = self.effective_roots();
         if roots.iter().any(|r| dir.starts_with(r)) {
             return Ok(());
@@ -62,11 +99,12 @@ impl Settings {
 
     /// Una cartella in cui si cerca ha cambiato nome.
     pub fn moved(&mut self, from: &Path, to: &Path) -> Result<()> {
-        if !self.roots.iter().any(|r| r == from) {
+        let mut both: Vec<&mut PathBuf> = self.roots.iter_mut().chain(&mut self.hidden).collect();
+        if !both.iter().any(|r| **r == from) {
             return Ok(());
         }
-        for r in self.roots.iter_mut().filter(|r| *r == from) {
-            *r = to.to_path_buf();
+        for r in both.iter_mut().filter(|r| ***r == from) {
+            **r = to.to_path_buf();
         }
         self.save()
     }

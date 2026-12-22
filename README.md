@@ -1,316 +1,152 @@
 # ghswitch
 
-`ghswitch` fa usare a git **l'account GitHub giusto per ogni progetto**, senza che tu debba ricordarti di cambiare account.
+**The right GitHub account for every project, automatically.**
 
-Se lavori con più account GitHub (personale, studio, clienti…) succede che un commit esca con l'email sbagliata o che un push parta con il login sbagliato. Con `ghswitch`:
+If you use more than one GitHub account (personal, work, clients), sooner or later a commit goes out with the wrong email or a push is refused because you're signed in as someone else. ghswitch makes git pick the right account by itself:
 
-- ogni progetto usa l'account del **proprietario** del repo (per esempio `github.com/devstudio/…` usa l'account "dev");
-- i **commit** escono con nome ed email di quell'account;
-- il **push e il pull** usano il token di quell'account;
-- puoi scegliere un account diverso per un singolo progetto, e la scelta segue il progetto se lo sposti di cartella;
-- prima di un commit o di un push controlla che non ci siano segreti (chiavi, token, password) o file da rivedere, e te lo chiede.
+- every project uses the account of the repo's **owner** (`github.com/devstudio/…` uses your "dev" account);
+- **commits** carry that account's name and email;
+- **push and pull** use that account's token;
+- you can choose a different account for a single project, and the choice follows the project when you move its folder;
+- before a commit or push it looks for **secrets** (keys, tokens, passwords) and files you may not want to publish, and asks you.
 
-Si usa con un'**app con le finestre** (con un'icona nella barra in alto) oppure dal terminale: è lo stesso programma. I controlli su commit e push funzionano anche quando l'app è chiusa. I token restano nel Portachiavi del sistema, mai in chiaro su disco.
+It's a Mac app with a menu bar icon, plus a command for the terminal. Tokens stay in the system Keychain, never in plain text on disk. English and Italian.
 
-## Indice
+## Download for Mac
 
-0. [L'app](#lapp)
-1. [Installazione](#installazione)
-2. [Primo avvio](#primo-avvio)
-3. [Come si usa ogni giorno](#come-si-usa-ogni-giorno)
-4. [Tutti i comandi](#tutti-i-comandi)
-5. [Il controllo dei segreti](#il-controllo-dei-segreti)
-6. [Cosa cambia sul tuo computer e come tornare indietro](#cosa-cambia-sul-tuo-computer-e-come-tornare-indietro)
-7. [Limiti da conoscere](#limiti-da-conoscere)
-8. [Windows e Linux](#windows-e-linux)
-9. [Lingue](#lingue)
-10. [Variabili d'ambiente (solo per i test)](#variabili-dambiente-solo-per-i-test)
+### [⬇ Download ghswitch-mac.dmg](../../raw/main/download/ghswitch-mac.dmg)
 
-## L'app
+For Macs with an Apple chip (M1 or later), macOS 11 or later. You also need git: if it's missing, macOS offers to install it.
 
-Apri **ghswitch** dalla cartella Applicazioni.
+1. Open the `.dmg` and drag **ghswitch** onto **Applications**.
+2. Open it. Apple hasn't verified this app, so macOS blocks it the first time: close the warning.
+3. Go to **System Settings → Privacy & Security**, scroll down and press **Open Anyway**.
 
-- **Account**: aggiungi i tuoi account GitHub. L'app apre la pagina per creare il token, tu lo incolli e lei lo verifica. «Modifica» cambia nome, firma dei commit e proprietari; i commit già fatti non cambiano. L'account predefinito, usato quando il progetto non ne indica un altro, si sceglie anche in basso a sinistra.
-- **Progetti**: i progetti del computer sono raggruppati per account. Il ramo disegnato accanto al nome dice a che punto è ognuno: un punto solo (non è ancora su GitHub), ramo tratteggiato (ci sono modifiche), ramo con la freccia (commit da caricare), ramo completo e pieno (tutto a posto). Se è rosso e spezzato c'è qualcosa da sistemare, con sotto il pulsante per farlo. L'account si cambia dal menu su ogni riga. Accanto c'è il pulsante per il passo successivo: «Commit…», «Push» o «Pull». Aprendo un progetto vedi i file modificati: scegli quali salvare, scrivi due parole e premi «Commit e push» (o «Solo commit»). «Pull» porta qui ciò che è cambiato su GitHub; se tocca le stesse righe che hai cambiato tu, non modifica niente e te lo dice. Il pulsante «+» in alto (Aggiungi progetto) prende una cartella non ancora su GitHub e la collega. Per un progetto che è solo sul computer c'è «Metti su GitHub…»: scegli di chi è, il nome e se è privato o pubblico, l'app crea il repo e carica i commit già fatti. Se nei commit compare un'altra email, aprendo il progetto trovi «Correggi i commit…»: scegli quali email sono tue e l'app mette quella giusta. I commit già su GitHub si correggono solo se lo chiedi con «Correggi anche quelli su GitHub…»: la storia online viene sostituita, e chi ha già una copia del progetto dovrà riscaricarla. Con «Rami…» crei un ramo, passi a un altro, ne unisci uno in quello attuale (o quello attuale in `main`) e li elimini, anche da GitHub; se un'unione tocca le stesse righe l'app rimette tutto com'era, e prima di perdere un commit te lo chiede. «Cambia nome…» rinomina il repo su GitHub, aggiorna il collegamento qui e, se vuoi, rinomina anche la cartella. I progetti collegati al repo di qualcun altro, dove non puoi caricare, stanno in fondo in un gruppo a parte: puoi scaricarne gli aggiornamenti, o premere «Crea un repo tuo…» per continuarli su un repo tuo (quello di partenza resta collegato con il nome `upstream`).
-- **GitHub**: i repo di tutti gli account; «Scarica» li mette nella cartella che scegli, già configurati.
-- **Impostazioni**: l'interruttore «ghswitch attivo», l'apertura al login, la lingua, le cartelle in cui cercare i progetti e «Togli le AI dagli autori»: toglie dai commit nuovi le firme di Claude, Codex, Copilot e simili (`Co-Authored-By: …`), così su GitHub non compaiono tra gli autori. Per i commit già fatti la stessa scelta è in «Correggi i commit…».
+After each update the Keychain asks again for permission to read your tokens: choose **Always Allow**.
 
-Chiudendo la finestra l'app resta nella barra in alto; per chiuderla del tutto usa «Esci» dal menu dell'icona. Se un commit o un push partono da un programma senza terminale, le domande compaiono in una finestrella di ghswitch.
+**Before deleting the app**, turn off "ghswitch on" in Settings: git uses the app to sign in to GitHub. If you move it to another folder, reopen it and press **Repair**.
 
-**Prima di cancellare l'app** spegni «ghswitch attivo» nelle Impostazioni: git la usa per entrare su GitHub. Se la sposti in un'altra cartella, riaprila e premi «Ripara».
+Windows is planned. The code is written for it too, but it hasn't been tried there yet.
 
-### Scaricare l'app
+## Getting started
 
-[**Scarica ghswitch per Mac**](../../raw/main/download/ghswitch-mac.zip) (chip Apple: M1 o successivo, macOS 11 o più recente).
+1. **Add your accounts.** In **Accounts**, the app opens GitHub's token page with the right permissions already selected. Generate the token, copy it, paste it into the app. Repeat for each account.
+2. **Turn it on.** Press **Turn on**. ghswitch saves a copy of your git configuration first, and puts it back if you turn it off.
+3. **Work as usual.** `git commit`, `git push` and `git pull` now use the right account in the app, in the terminal and in editors like VS Code. The checks work even when the app is closed.
 
-Apple non ha verificato quest'app, quindi la prima volta il Mac la blocca:
+If an organization uses single sign-on (SSO), open **Configure SSO** next to the token on GitHub and authorize it.
 
-1. apri lo zip e sposta `ghswitch` in Applicazioni;
-2. prova ad aprirla e chiudi l'avviso;
-3. vai in Impostazioni di Sistema, «Privacy e sicurezza», e premi «Apri comunque».
+## What you can do in the app
 
-Dopo ogni nuova versione il Portachiavi chiede di nuovo il permesso di leggere i token: scegli «Consenti sempre».
+### Projects
 
-### Costruirla
+All the projects on your computer, grouped by account. The little branch next to each name shows where it stands: a single dot (not on GitHub yet), dashed (changes to commit), with an arrow (commits to push), full (all saved and pushed), broken and red (something to fix, with the button to fix it).
 
-Servono Rust e Node:
+- **Commit, push, pull**, choosing which files to include. **Pull all** updates every project at once.
+- **See what changed** line by line, and **discard** what you don't want. Discarded versions go to the Trash.
+- **History**: look at past commits and undo them. The last commit, if it isn't on GitHub yet, is simply taken back; the others are undone with a new commit, so nothing already shared is rewritten.
+- **Branches**: create, switch, merge and delete them. You're asked before any commit could be lost.
+- **Conflicts**: when two sides changed the same lines, choose what to keep at each point: yours, the incoming version, or both. You can cancel at any time and go back to before the merge.
+- **Put on GitHub**: turn a local folder into a repo, private or public.
+- **Fix past commits** made with the wrong email, or remove AI signatures (`Co-Authored-By: …`) from them. Commits already on GitHub are only replaced if you ask for it explicitly.
+- **Change owner** when a project points to the wrong account.
 
-```sh
-cd app && npx @tauri-apps/cli@2 build
-```
+- **Remove from the list** the projects and repos you don't want to see. Nothing is deleted, and you can put them back from Settings.
 
-Il risultato è `app/src-tauri/target/release/bundle/macos/ghswitch.app`, da copiare in Applicazioni. Va bene sul computer che l'ha costruita. Senza un certificato, dopo ogni nuova versione il Portachiavi chiede di nuovo il permesso di leggere i token. Se hai un certificato «Apple Development» (`security find-identity -v -p codesigning`), usalo per costruirla: basta scegliere «Consenti sempre» una volta per account e il permesso resta.
+Projects connected to someone else's repo are kept in a separate group. You can pull their updates, or create your own repo and carry on there.
 
-```sh
-cd app && APPLE_SIGNING_IDENTITY="Apple Development: …" npx @tauri-apps/cli@2 build
-```
+### GitHub
 
-Per rifare lo zip da scaricare (`download/ghswitch-mac.zip`), senza firma personale e senza i percorsi del tuo computer:
+The repos of all your accounts in one list. Download them already set up, create new ones, or **manage** them: description, public or private, name, people and invitations, archive. For safety the token can't delete repos, so for that the app takes you to GitHub.
 
-```sh
-app/pacchetto.sh
-```
+### Settings
 
-## Installazione
+Turn ghswitch on or off, open it at login, choose the language and the folders to search, and remove AI signatures from new commits.
 
-Questa parte e le successive riguardano il comando da terminale.
+### AI agents
 
-Serve [Rust](https://www.rust-lang.org/tools/install) (cargo). Dalla cartella del progetto:
+ghswitch can work for Claude, Claude Code, Codex and any other agent that supports [MCP](https://modelcontextprotocol.io). In **Settings → AI agents** press **Connect**, then quit and reopen the agent. Now you can ask things like:
+
+- "Check my projects and tell me what doesn't add up": wrong accounts or emails, expired tokens, two folders linked to the same repo, repos that no longer exist, work never pushed.
+- "Commit and push what I did today in the shop project."
+- "Pull this project and help me sort out the conflicts."
+
+An agent can read your projects, commit, push, pull, work with branches and conflicts, choose accounts and create private repos. It **can't** see tokens, delete anything, discard changes, make a repo public, invite people or rewrite commits: those stay in the app. If the secrets check finds something, the question comes to you in a window, not to the agent.
+
+What an agent looks at, such as project names and changed lines, is sent to the service that runs it. Lines that look like secrets are hidden first.
+
+For other agents, the command to configure is `ghswitch mcp`; **Other agents…** shows the text to copy.
+
+## The secrets check
+
+Before a commit or push ghswitch looks for:
+
+- **secrets**: API keys and tokens (GitHub, AWS, OpenAI, Anthropic, Google, Stripe, Slack), private keys, addresses with a password inside, suspicious assignments such as `api_key = "…"`;
+- **suspicious file names**: `.env`, `*.pem`, `*.key`, `id_rsa*`, `credentials.json` and so on;
+- **files for AI tools** (`CLAUDE.md`, `AGENTS.md`, `.cursor/`), which often contain internal notes;
+- **documents and media added for the first time**, and any file over 5 MB.
+
+For each one you decide: publish it anyway, take it out of git (it stays on your disk), or stop and fix it. Everything happens on your computer and nothing is sent anywhere. It isn't infallible: it uses known patterns and can't read the content of images and PDFs.
+
+Your answers are remembered in `.ghswitchignore`, which contains only SHA-256 fingerprints and file paths. In a public repo, don't commit it if you approved a short or easily guessed value.
+
+To skip the check once: `GHSWITCH_SKIP_SCAN=1 git push`.
+
+## From the terminal
+
+The app doesn't need any of this. To use only the command, install [Rust](https://www.rust-lang.org/tools/install) and run, from the project folder:
 
 ```sh
 cargo install --path .
+ghswitch add personal   # asks for name, email, token and owners
+ghswitch setup          # connects git; asks first and saves a copy of ~/.gitconfig
 ```
 
-Il programma finisce in `~/.cargo/bin/ghswitch`. Controlla che la cartella `~/.cargo/bin` sia nel `PATH`:
-
-```sh
-ghswitch --version
-```
-
-Tutti i comandi hanno un aiuto in italiano: `ghswitch --help` per l'elenco, `ghswitch <comando> --help` per i dettagli (anche `ghswitch help <comando>`).
-
-## Primo avvio
-
-### 1. Crea un token per ogni account
-
-Per ogni account GitHub ti serve un **token**, cioè una password speciale che dà a `ghswitch` il permesso di fare push e pull a nome di quell'account.
-
-1. Accedi a GitHub con quell'account.
-2. Apri questo link, che prepara già tutto: <https://github.com/settings/tokens/new?scopes=repo,read:org&description=ghswitch>
-3. Scegli una scadenza e premi **Generate token**.
-4. Copia il token (inizia con `ghp_`): GitHub lo mostra una volta sola.
-
-Consigli:
-
-- Usa un token **classic** con i permessi `repo` e `read:org` (il link sopra li seleziona). Un token "fine-grained" vale per un solo proprietario e non va bene se l'account gestisce anche organizzazioni.
-- Se l'account fa parte di **organizzazioni con SSO**, il token va autorizzato: nella pagina dei token premi **Configure SSO → Authorize** accanto al token, per ogni organizzazione. Senza questo passaggio GitHub rifiuta il token sui repo di quell'organizzazione.
-
-### 2. Aggiungi gli account
-
-```sh
-ghswitch add personale
-ghswitch add dev
-ghswitch add fm
-```
-
-Per ogni account `ghswitch` chiede:
-
-- nome e email da usare nei commit;
-- il token (non si vede mentre lo scrivi: incollalo e premi invio);
-- quali **proprietari** GitHub gestisce quell'account. Ti propone il tuo utente e le tue organizzazioni; spunta quelle giuste (spazio per spuntare, invio per confermare). Ogni proprietario può appartenere a un solo account.
-
-`ghswitch` controlla il token con GitHub, verifica che appartenga davvero a quell'utente e ti avvisa se mancano i permessi. Il primo account aggiunto diventa quello **predefinito** (usato per i progetti senza un remote GitHub).
-
-Per cambiare il token di un account che esiste già: `ghswitch add <nome>` e incolla quello nuovo.
-
-### 3. Collega git a ghswitch
-
-```sh
-ghswitch setup
-```
-
-Ti mostra cosa sta per cambiare e chiede conferma. **Prima di toccare qualunque cosa salva una copia** del tuo `~/.gitconfig` in `~/.config/ghswitch/backup/`. Dettagli in [Cosa cambia sul tuo computer](#cosa-cambia-sul-tuo-computer-e-come-tornare-indietro).
-
-Se la config globale ha già un `core.hooksPath` (una cartella di hook per tutti i repo, non di ghswitch), `setup` te lo dice e chiede una conferma a parte (la risposta predefinita è no): dopo `setup` gli script di quella cartella non partono più (quelli in `.git/hooks` dei singoli repo sì). Con `--yes` procede e lo segnala. `ghswitch uninstall` rimette il valore di prima.
-
-Su macOS, dopo ogni `cargo install` il Portachiavi può chiederti di nuovo il permesso di leggere i token di `ghswitch` (il programma è cambiato): scegli **Consenti sempre**.
-
-### 4. Controlla che sia tutto a posto
-
-```sh
-ghswitch doctor ~/Desktop
-```
-
-`doctor` cerca i repo sotto la cartella indicata (senza argomento: la tua home) e per ognuno dice quale account userà e se c'è qualcosa che non va. Poi, dentro un progetto, `ghswitch status` mostra l'account in uso.
-
-## Come si usa ogni giorno
-
-**Quasi mai.** Dopo il primo avvio `git commit`, `git push` e `git pull` funzionano come sempre e `ghswitch` lavora da solo:
-
-- al **commit** controlla che l'email dell'autore sia quella dell'account giusto; se non lo è, la corregge in questo repo e ti dice di rilanciare il commit. Un commit con l'identità sbagliata non passa in silenzio;
-- al **push e pull** dà a git il token dell'account giusto;
-- se il proprietario del repo non è associato a nessun account, ti **chiede** quale usare (nel terminale, oppure con una finestra se git è lanciato da un'altra app come VS Code) e si ricorda la risposta per quel repo. Se non può chiederti niente, si ferma e ti dice di lanciare `ghswitch use`;
-- prima di commit e push cerca segreti e file da rivedere (vedi [Il controllo dei segreti](#il-controllo-dei-segreti)).
-
-Alcune situazioni comuni:
-
-| Voglio… | Comando |
+| Command | What it does |
 |---|---|
-| Sapere che account usa questo progetto | `ghswitch status` |
-| Usare un altro account solo per questo progetto | `ghswitch use fm` (senza nome: scegli da una lista) |
-| Tornare alla scelta automatica | `ghswitch use --auto` |
-| Correggere il proprietario sbagliato nell'indirizzo del repo | `ghswitch owner devstudio` |
-| Vedere tutti i miei repo su GitHub | `ghswitch repos` |
-| Scaricare un repo già pronto con l'account giusto | `ghswitch clone devstudio/vetrina` |
-| Controllare tutto il computer | `ghswitch doctor` |
+| `ghswitch status` | Shows which account this project uses, and why |
+| `ghswitch use [name]` | Chooses the account for this project; `--auto` goes back to the automatic choice |
+| `ghswitch add [name]` | Adds an account, or replaces the token of an existing one |
+| `ghswitch list` · `remove <name>` · `default <name>` | Lists accounts, removes one, sets the one for projects not on GitHub |
+| `ghswitch owner [owner[/repo]]` | Fixes the owner in the project's address; offers to create the repo if it doesn't exist |
+| `ghswitch repos` · `clone [owner/repo]` | Lists your repos; downloads one already set up |
+| `ghswitch scan [--all]` | Runs the secrets check now |
+| `ghswitch doctor [folder] [--fix]` | Checks every project under a folder and fixes what it can |
+| `ghswitch hooks install` | Adds ghswitch to projects with their own hooks folder, such as husky |
+| `ghswitch mcp` | Lets AI agents use ghswitch (they start it themselves) |
+| `ghswitch uninstall` | Puts your git configuration back as it was |
 
-## Tutti i comandi
+`ghswitch <command> --help` has the details.
 
-| Comando | Cosa fa |
+## What changes on your computer
+
+| Where | What |
 |---|---|
-| `ghswitch setup [--yes]` | Collega git a ghswitch (config globale, credential helper, hook). Salva prima una copia di sicurezza. `--yes` conferma senza chiedere. |
-| `ghswitch add [nome]` | Aggiunge un account (nome per i commit, email, token, proprietari). Con il nome di un account esistente ne sostituisce solo il token. |
-| `ghswitch list` | Elenca gli account (mai i token). |
-| `ghswitch remove <nome>` | Toglie un account e il suo token. |
-| `ghswitch default <nome>` | Imposta l'account per i progetti senza remote GitHub. |
-| `ghswitch use [nome]` | Sceglie l'account per **questo** progetto. Senza nome mostra una lista. `--auto` toglie la scelta e torna alla regola automatica. |
-| `ghswitch status` | Mostra l'account del progetto corrente, perché è stato scelto, e se l'identità dei commit coincide. |
-| `ghswitch owner [owner[/repo]]` | Corregge il proprietario del remote `origin` (riscrive l'indirizzo, controlla con GitHub che il repo esista, e se non esiste offre di crearlo, privato). Con `--create owner/repo` lo crea privato senza chiedere (pubblico aggiungendo `--public`); se esiste già, chiede prima di collegarlo. Non tocca la storia e non fa push. |
-| `ghswitch repos [--account nome] [--no-local]` | Elenca i repo GitHub di ogni account (o di uno solo), con un segno se hai già una copia sul disco. Con `--no-local` salta la ricerca sul disco: la ricerca può essere lenta e, la prima volta, macOS può chiederti il permesso di accedere a Desktop e Documenti. |
-| `ghswitch clone [owner/repo] [cartella]` | Scarica un repo con l'account giusto e lo configura (identità e account) così commit e push funzionano subito. Senza nome mostra la lista dei tuoi repo con ricerca. Senza cartella crea `./<repo>`. |
-| `ghswitch scan [--all]` | Cerca segreti e file da rivedere. Di default controlla ciò che è pronto per il commit e i commit non ancora caricati; con `--all` tutti i file del repo. Esce con codice 1 se trova qualcosa. |
-| `ghswitch doctor [cartella] [--fix]` | Controlla i repo sotto la cartella (default: la home) e la config globale. Con `--fix` corregge ciò che si può correggere. |
-| `ghswitch hooks install [cartella]` | Per i repo con una propria cartella di hook (per esempio husky): ci aggiunge la chiamata a ghswitch. |
-| `ghswitch uninstall` | Riporta la config git globale com'era prima di `setup`. |
+| `~/.gitconfig` | A block between `# >>> ghswitch` and `# <<< ghswitch`, and the default account's name and email |
+| `~/.config/ghswitch/` | Accounts (never the tokens), git hooks, and backups of `~/.gitconfig` |
+| System Keychain | The tokens, under the name `ghswitch` |
 
-### Cosa fa `doctor`
+Turning ghswitch off (or running `ghswitch uninstall`) restores `~/.gitconfig`. If you changed the file in the meantime, only the ghswitch parts are removed.
 
-Per ogni repo mostra l'account risolto e segnala:
+The hooks already in your projects keep working: ghswitch runs them after its own.
 
-- identità locale (nome/email) diversa da quella dell'account;
-- proprietario non associato a nessun account;
-- `ghswitch.account` che nomina un account che non esiste più (si sistema con `ghswitch use <account>`);
-- remote **SSH** (e suggerisce il comando per convertirlo in HTTPS);
-- cartella di hook locale che salta ghswitch (husky e simili);
-- uso di Git LFS (`filter=lfs` in `.gitattributes`) senza `git-lfs` installato;
-- commit recenti (gli ultimi 50) con l'email di un altro account.
+## Good to know
 
-Esce con codice 1 se resta un problema da sistemare.
+- Only `github.com` over HTTPS. Projects that use SSH are pointed out, and the app converts them in one click.
+- GitHub Desktop, and other programs that don't use git's own credentials, push with their own account.
+- `git commit --no-verify` skips every check, as with any git hook.
+- Tokens don't travel between computers: add your accounts again on each one.
 
-Con **`--fix`** corregge senza chiedere: l'identità locale dei repo, il blocco ghswitch nella config globale e gli script degli hook. Corregge anche la sezione `[user]` globale, riallineandola all'account predefinito. **Non riscrive mai i commit**: i vecchi commit con un'altra email vengono solo segnalati, e resteranno così.
+## Building it
 
-## Il controllo dei segreti
-
-Al commit e al push `ghswitch` cerca:
-
-- **segreti**: chiavi API e token di GitHub, AWS, OpenAI, Anthropic, Google, Stripe, Slack, chiavi private, indirizzi con la password dentro, assegnazioni sospette tipo `api_key = "…"`;
-- **file sospetti per il nome**: `.env` (non `.env.example`), `*.pem`, `*.key`, `id_rsa*`, `credentials.json`…;
-- **file per le AI** (`CLAUDE.md`, `AGENTS.md`, `.cursor/`, `.claude/`…), che spesso contengono note interne: te li fa notare quando vengono aggiunti;
-- **documenti e media aggiunti per la prima volta** (PDF, documenti Office, immagini, video, archivi, file di progetto) e qualsiasi file sopra i 5 MB. Le immagini piccole (sotto 1 MB) dentro cartelle `assets`, `public`, `static`, `img`, `images` o `icons` non vengono chieste: sono quelle normali di un sito.
-
-Tutto avviene sul tuo computer: nessun contenuto viene mandato a servizi esterni. Per questo il programma **non capisce il contenuto di immagini e PDF**: si limita a farteli notare e decidi tu (con la voce **Apri** puoi guardarli prima).
-
-Chiede solo per ciò che è nuovo: se cambi un file, quello che conteneva già prima non viene riproposto (se però non è ancora su GitHub, lo trova al push).
-
-Se i file sono più di uno fa una domanda sola per i possibili segreti e una sola per gli altri file: puoi rispondere per tutti insieme o scegliere **Decido uno per uno**. Icone, font e altri file binari non fanno domande.
-
-Per un singolo file ti chiede:
-
-- **Pubblica comunque**: passa, e il file viene ricordato in `.ghswitchignore` per non chiedertelo di nuovo;
-- **No: togli da git (resta sul disco)**: il file esce da git (resta sul tuo disco) e viene aggiunto a `.gitignore`. Al push, se il file è già in commit locali non caricati, `ghswitch` rifà quei commit senza il file (di solito li riunisce in uno, e te lo dice prima; se tra loro c'è un'unione di rami li rifà uno per uno, con gli stessi messaggi e le stesse date); i commit già pubblicati non si toccano mai. Se una versione precedente del file è già su GitHub te lo dice: se conteneva il segreto, revocalo o cambialo;
-- **Annulla, lo correggo io**: ferma l'operazione, per sistemare il file a mano;
-- **Ricontrolla**: se nel frattempo hai corretto il file, rifà il controllo e ripropone solo ciò che resta.
-
-Se non può farti la domanda (niente terminale né finestre) ferma l'operazione e spiega perché.
-
-Per saltare il controllo **una volta**: `GHSWITCH_SKIP_SCAN=1 git commit …` (o `git push`). Lo puoi anche lanciare a mano quando vuoi con `ghswitch scan`.
-
-### Il file `.ghswitchignore`
-
-Quando rispondi "Pubblica comunque", `ghswitch` ricorda la scelta nel file `.ghswitchignore` nella cartella del repo. Contiene **solo impronte** (hash SHA-256) dei valori approvati e i percorsi dei file, **mai valori in chiaro**.
-
-Attenzione: in un **repo pubblico non committarlo** se hai approvato una password o un valore **corto o facile da indovinare**: con una lista di tentativi qualcuno potrebbe risalire al valore partendo dalla sua impronta. In quel caso mettilo in `.gitignore`.
-
-## Cosa cambia sul tuo computer e come tornare indietro
-
-`ghswitch setup` modifica **solo** il file `~/.gitconfig` e crea cartelle sotto `~/.config/ghswitch/`:
-
-| Dove | Cosa |
-|---|---|
-| `~/.gitconfig` | Un blocco tra le righe `# >>> ghswitch` e `# <<< ghswitch`: il credential helper per `github.com`, le regole per scegliere l'identità in base al proprietario, e `core.hooksPath` verso gli hook di ghswitch. Inoltre nome ed email globali diventano quelli dell'account predefinito (te lo dice e te lo chiede prima). |
-| `~/.config/ghswitch/accounts.toml` | Gli account: nome, utente, nome/email per i commit, proprietari. **Mai i token.** |
-| `~/.config/ghswitch/git/` | Un file con nome ed email per ogni account. |
-| `~/.config/ghswitch/hooks/` | Gli script che git lancia al commit, al push e così via. Dopo l'esecuzione di ghswitch lanciano anche gli hook del repo, quindi quelli che hai già continuano a funzionare. |
-| `~/.config/ghswitch/backup/` | Le copie di `~/.gitconfig` fatte da `setup`. |
-| Portachiavi di sistema | I token, con servizio `ghswitch` e il nome dell'account come chiave. Il login salvato prima da git per github.com non viene cancellato: semplicemente non viene più usato. |
-
-Per usare il binario, `setup` scrive nel git il **percorso assoluto** di `ghswitch`. Se lo sposti o lo reinstalli altrove, rilancia `ghswitch setup` (o `ghswitch doctor --fix`).
-
-Se dopo `setup` scrivi qualcosa con `git config --global` (per esempio `core.editor`), git può metterlo dentro il blocco ghswitch. Non si perde: alla riscrittura successiva del blocco (`add`, `remove`, `default`, `setup`, `doctor --fix`) e con `uninstall` `ghswitch` lo tiene dov'era, appena fuori dal blocco e nello stesso ordine rispetto al resto del file (quindi con lo stesso effetto), e te lo dice.
-
-Se usi Git LFS, `git lfs install` può scrivere "Hook already exists": è innocuo, gli hook di ghswitch lanciano già Git LFS nei repo che lo usano (se `git lfs install` li ha sovrascritti, `ghswitch doctor --fix` li rimette).
-
-### Tornare indietro
+You need Rust and Node.
 
 ```sh
-ghswitch uninstall
+cargo test                                   # tests, in a temporary environment
+cd app && npx @tauri-apps/cli@2 build        # the app, for this computer
+app/pacchetto.sh                             # from the root: the .dmg in download/
 ```
 
-Ripristina `~/.gitconfig` com'era prima di `setup`, dal backup. Se nel frattempo il file è cambiato (hai modificato altro dopo `setup`), toglie **soltanto** il blocco ghswitch e rimette nome ed email originali, lasciando intatto il resto. Non cancella gli account né i token: per quelli usa `ghswitch remove <nome>`.
+With an "Apple Development" certificate, set `APPLE_SIGNING_IDENTITY` when building: the Keychain then remembers its permission between versions.
 
-## Limiti da conoscere
-
-- **Solo `github.com` via HTTPS.** Con i remote SSH (`git@github.com:…`) il token di ghswitch non viene usato (git usa la tua chiave SSH). `ghswitch` li riconosce per scegliere l'identità e `doctor` li segnala suggerendo il comando per passare a HTTPS. GitHub Enterprise e altri host non sono gestiti.
-- **GitHub Desktop** e altri programmi che non passano dal comando `git` o dal suo credential helper usano le proprie credenziali: per il push non c'è niente da fare. Il controllo dell'identità al commit vale comunque quando questi programmi fanno girare gli hook di git.
-- **Si può saltare il controllo**: `git commit --no-verify` (o `git push --no-verify`) salta tutti gli hook, compreso il controllo dell'identità; `GHSWITCH_SKIP_SCAN=1` salta solo il controllo dei segreti. È voluto.
-- **`git rebase` e `git cherry-pick`** non ricontrollano l'identità dei commit che ricreano.
-- **Commit già fatti**: `ghswitch` non riscrive mai da solo commit già pubblicati, e `doctor` si limita a segnalare quelli con l'email sbagliata. I commit locali non ancora caricati si riscrivono solo dopo una tua risposta esplicita; quelli già su GitHub solo dall'app, con «Correggi anche quelli su GitHub…». Se nel frattempo qualcuno ha caricato altro, la sostituzione si ferma senza cambiare niente.
-- **Il controllo dei segreti non è infallibile**: usa regole note e un controllo sull'entropia. Non capisce immagini e PDF: può solo avvisarti che ci sono.
-- **Repo con una propria cartella di hook** (per esempio husky) saltano gli hook globali: `doctor` li segnala e `ghswitch hooks install` li collega.
-- **I token non si sincronizzano tra computer**: su ogni computer rilancia `ghswitch add` (i token non devono viaggiare).
-
-## Windows e Linux
-
-**macOS** è la piattaforma provata. Il codice è lo stesso per Windows, ma finora **non è stato provato su Windows**.
-
-### Windows
-
-1. Installa [Rust](https://www.rust-lang.org/tools/install) e [Git per Windows](https://git-scm.com/download/win) (che include la shell `sh` usata dagli hook).
-2. Dalla cartella del progetto, in PowerShell:
-
-   ```powershell
-   cargo build --release
-   ```
-
-   L'eseguibile è `target\release\ghswitch.exe`: copialo in una cartella nel `PATH`, oppure usa `cargo install --path .`.
-3. Poi si procede come sopra (`ghswitch add`, `ghswitch setup`). I token vanno nel Gestore credenziali di Windows e la configurazione sta in `%APPDATA%\ghswitch\`.
-
-Se vuoi compilare per Windows da un altro sistema: `rustup target add x86_64-pc-windows-gnu`, poi `cargo build --release --target x86_64-pc-windows-gnu` (serve il linker `mingw-w64`).
-
-### Linux
-
-Non è un obiettivo del progetto: su Linux servirebbe la feature keyring per Secret Service, non attiva in questa build.
-
-## Lingue
-
-`ghswitch` parla italiano e inglese: app, finestre delle domande, menu nella barra e riga di comando. Segue la lingua del computer; per sceglierla tu vai in Impostazioni, «Lingua».
-
-Per aggiungere una lingua basta un file: copia `lang/en.json` in `lang/<codice>.json` (es. `lang/fr.json`), traduci i testi a destra (in `"Italiano"` va il nome della nuova lingua, es. `"Français"`), lascia uguali le parti tra graffe e ricompila. Se manca un testo la compilazione o `cargo test` si fermano e dicono quale.
-
-## Variabili d'ambiente (solo per i test)
-
-In uso normale **non servono**. Servono ai test automatici per non toccare il tuo `~/.gitconfig` né il tuo Portachiavi.
-
-| Variabile | Cosa fa |
-|---|---|
-| `GHSWITCH_CONFIG_DIR` | Cartella di configurazione al posto di `~/.config/ghswitch` (`%APPDATA%\ghswitch` su Windows). |
-| `GHSWITCH_TOKEN_FILE` | Salva i token in questo file JSON **in chiaro** invece che nel Portachiavi. Solo per i test: mai su dati veri. |
-| `GHSWITCH_API_URL` | Indirizzo dell'API GitHub (per puntare a un server finto). |
-| `GHSWITCH_TEST_ANSWERS` | Risposte alle domande, separate da `;` e consumate in ordine. Per ogni tipo di domanda: scelta → indice (`1`); sì/no → `y` o `n`; testo → il testo; scelta multipla → `all`, indici separati da virgola (`0,2`) o vuoto. |
-| `GHSWITCH_LANG` | La lingua (`it`, `en`) al posto di quella scelta nelle impostazioni. |
-| `GHSWITCH_BIN` | Percorso del binario da scrivere nella config di git e negli script, al posto di quello in uso. |
-| `GHSWITCH_SKIP_SCAN` | Non è solo dei test: con `1` salta il controllo dei segreti per quel comando. |
-
-Anche `GIT_CONFIG_GLOBAL` (variabile di git) viene rispettata come percorso della config globale al posto di `~/.gitconfig`; i test la usano insieme a una `HOME` temporanea e a `GIT_CONFIG_NOSYSTEM=1`.
-
-Per lanciare i test: `cargo test` (il test che usa il Portachiavi vero è marcato `#[ignore]` e non parte da solo: non lanciarlo con `--ignored` se non vuoi toccare il tuo Portachiavi).
+The app is written in Rust with [Tauri](https://tauri.app); the interface is plain HTML, CSS and JavaScript in `app/ui`. To add a language, copy `lang/en.json` to `lang/<code>.json` and translate the texts on the right: the build tells you if one is missing.

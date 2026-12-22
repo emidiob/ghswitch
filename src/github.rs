@@ -4,7 +4,7 @@
 
 use crate::lang::tr;
 use anyhow::{Context, Result, anyhow, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
 use ureq::http::{Response, header};
@@ -29,9 +29,37 @@ pub struct RepoInfo {
     #[serde(default)]
     pub updated_at: String,
     pub clone_url: String,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub permissions: Permissions,
 }
 
-/// Client con il token di un account. Non implementa `Debug`, così il token non finisce nei log.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Permissions {
+    #[serde(default)]
+    pub admin: bool,
+}
+
+/// Chi può lavorare su un repo.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Person {
+    pub login: String,
+    /// `read`, `triage`, `write`, `maintain`, `admin`, o un ruolo dell'organizzazione.
+    #[serde(default)]
+    pub role_name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct Invite {
+    pub id: u64,
+    /// `None` se l'invito è a un'email.
+    pub invitee: Option<Person>,
+}
+
+/// Client con il token di un account (vuoto = senza account). Non implementa `Debug`, così il token non finisce nei log.
 pub struct GitHub {
     base: String,
     token: String,
@@ -59,6 +87,11 @@ impl GitHub {
         Self::with_base(&base, token)
     }
 
+    /// Per ciò che è pubblico: senza token.
+    pub fn anonymous() -> Self {
+        Self::new("")
+    }
+
     pub fn with_base(base: &str, token: &str) -> Self {
         let tls = ureq::tls::TlsConfig::builder()
             .unversioned_rustls_crypto_provider(Arc::new(ring_provider()))
@@ -81,15 +114,18 @@ impl GitHub {
     }
 
     fn get(&self, url: &str) -> Result<Response<ureq::Body>> {
-        let resp = self
-            .agent
-            .get(url)
-            .header("Authorization", format!("Bearer {}", self.token))
-            .header("User-Agent", "ghswitch")
-            .header("Accept", "application/vnd.github+json")
+        self.get_as(url, "application/vnd.github+json")
+    }
+
+    fn get_as(&self, url: &str, accept: &str) -> Result<Response<ureq::Body>> {
+        let mut req = self.agent.get(url);
+        if !self.token.is_empty() {
+            req = req.header("Authorization", format!("Bearer {}", self.token));
+        }
+        req.header("User-Agent", "ghswitch")
+            .header("Accept", accept)
             .call()
-            .map_err(|e| unreachable_error(&e))?;
-        Ok(resp)
+            .map_err(|e| unreachable_error(&e))
     }
 
     /// L'email privata che GitHub dà a ogni utente: collega i commit al profilo senza mostrare quella vera.
@@ -216,6 +252,110 @@ impl GitHub {
         resp.body_mut().read_json().map_err(|_| bad_body())
     }
 
+    pub fn repo(&self, owner: &str, repo: &str) -> Result<RepoInfo> {
+        let mut resp = ok_or_error(self.get(&self.repo_url(owner, repo, ""))?)?;
+        resp.body_mut().read_json().map_err(|_| bad_body())
+    }
+
+    fn repo_url(&self, owner: &str, repo: &str, rest: &str) -> String {
+        self.url(&format!("/repos/{}/{}{rest}", enc(owner), enc(repo)))
+    }
+
+    pub fn edit_repo(&self, owner: &str, repo: &str, edit: &impl Serialize) -> Result<()> {
+        let req = self.agent.patch(self.repo_url(owner, repo, ""));
+        let resp = self
+            .signed(req)
+            .send_json(edit)
+            .map_err(|e| unreachable_error(&e))?;
+        ok_or_error(resp).map(|_| ())
+    }
+
+    fn signed<B>(&self, req: ureq::RequestBuilder<B>) -> ureq::RequestBuilder<B> {
+        req.header("Authorization", format!("Bearer {}", self.token))
+            .header("User-Agent", "ghswitch")
+            .header("Accept", "application/vnd.github+json")
+    }
+
+    fn delete(&self, url: String) -> Result<()> {
+        let resp = self
+            .signed(self.agent.delete(url))
+            .call()
+            .map_err(|e| unreachable_error(&e))?;
+        ok_or_error(resp).map(|_| ())
+    }
+
+    pub fn delete_repo(&self, owner: &str, repo: &str) -> Result<()> {
+        self.delete(self.repo_url(owner, repo, ""))
+    }
+
+    pub fn people(&self, owner: &str, repo: &str) -> Result<Vec<Person>> {
+        self.get_pages(&format!(
+            "/repos/{}/{}/collaborators?per_page=100",
+            enc(owner),
+            enc(repo)
+        ))
+    }
+
+    pub fn invites(&self, owner: &str, repo: &str) -> Result<Vec<Invite>> {
+        self.get_pages(&format!(
+            "/repos/{}/{}/invitations?per_page=100",
+            enc(owner),
+            enc(repo)
+        ))
+    }
+
+    pub fn user_exists(&self, login: &str) -> Result<bool> {
+        let resp = self.get(&self.url(&format!("/users/{}", enc(login))))?;
+        if resp.status().as_u16() == 404 {
+            return Ok(false);
+        }
+        ok_or_error(resp).map(|_| true)
+    }
+
+    /// `Ok(false)` se la persona poteva già lavorarci (204): non parte nessun invito.
+    pub fn invite(&self, owner: &str, repo: &str, login: &str, can: &str) -> Result<bool> {
+        let url = self.repo_url(owner, repo, &format!("/collaborators/{}", enc(login)));
+        let resp = self
+            .signed(self.agent.put(url))
+            .send_json(serde_json::json!({ "permission": can }))
+            .map_err(|e| unreachable_error(&e))?;
+        Ok(ok_or_error(resp)?.status().as_u16() != 204)
+    }
+
+    pub fn remove_person(&self, owner: &str, repo: &str, login: &str) -> Result<()> {
+        self.delete(self.repo_url(owner, repo, &format!("/collaborators/{}", enc(login))))
+    }
+
+    pub fn cancel_invite(&self, owner: &str, repo: &str, id: u64) -> Result<()> {
+        self.delete(self.repo_url(owner, repo, &format!("/invitations/{id}")))
+    }
+
+    /// Pagina e versione (da `Cargo.toml`) del repo pubblico numero `id`, che resta lo stesso anche se
+    /// il repo cambia nome. `None` se non è pubblico.
+    pub fn published_version(&self, id: &str) -> Result<Option<(String, String)>> {
+        let base = self.url(&format!("/repositories/{}", enc(id)));
+        let resp = self.get(&base)?;
+        if resp.status().as_u16() == 404 {
+            return Ok(None);
+        }
+        let about: serde_json::Value = ok_or_error(resp)?
+            .body_mut()
+            .read_json()
+            .map_err(|_| bad_body())?;
+        let resp = self.get_as(
+            &format!("{base}/contents/Cargo.toml"),
+            "application/vnd.github.raw+json",
+        )?;
+        let text = ok_or_error(resp)?
+            .body_mut()
+            .read_to_string()
+            .map_err(|_| bad_body())?;
+        let version = toml::from_str::<toml::Value>(&text)
+            .ok()
+            .and_then(|t| Some(t.get("package")?.get("version")?.as_str()?.to_string()));
+        Ok(about["html_url"].as_str().map(String::from).zip(version))
+    }
+
     /// Scarica tutte le pagine di una lista, seguendo `Link: <…>; rel="next"`.
     /// Il token viene mandato solo a indirizzi che iniziano con l'URL di base.
     fn get_pages<T: serde::de::DeserializeOwned>(&self, first: &str) -> Result<Vec<T>> {
@@ -301,6 +441,7 @@ fn ok_or_error(resp: Response<ureq::Body>) -> Result<Response<ureq::Body>> {
         )),
         403 => anyhow!("{}", tr!("GitHub ha rifiutato la richiesta (403): il token non ha i permessi necessari o il limite di richieste è esaurito")),
         404 => anyhow!("{}", tr!("GitHub non ha trovato la risorsa richiesta (404)")),
+        422 => anyhow!("{}", tr!("GitHub non ha accettato la richiesta (422): il piano o le regole del proprietario non lo permettono")),
         s => anyhow!("{}", tr!("GitHub ha risposto con un errore (HTTP {s})")),
     })
     .with_context(|| tr!("richiesta a GitHub non riuscita"))

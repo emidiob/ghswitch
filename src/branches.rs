@@ -243,8 +243,8 @@ fn go(git: &Git, name: &str) -> Result<()> {
     })
 }
 
-/// Unisce `name` nel ramo attuale. Restituisce quanti commit sono arrivati.
-pub fn merge(path: &Path, name: &str) -> Result<usize> {
+/// Unisce `name` nel ramo attuale; `keep` come in `work::pull`. Restituisce quanti commit sono arrivati.
+pub fn merge(path: &Path, name: &str, keep: bool) -> Result<usize> {
     let git = work::ready(path)?;
     let here = format!("refs/heads/{name}");
     let full = if exists(&git, &here) {
@@ -266,11 +266,12 @@ pub fn merge(path: &Path, name: &str) -> Result<usize> {
             )
         );
     }
-    work::join(&git, path, &work, theirs.trim(), From::Branch(name))
+    work::join(&git, path, &work, theirs.trim(), From::Branch(name), keep)
 }
 
-/// Unisce il ramo attuale in `target` (di solito `main`) e resta lì. Se non riesce torna al ramo di prima.
-pub fn merge_into(path: &Path, target: &str) -> Result<usize> {
+/// Unisce il ramo attuale in `target` (di solito `main`) e resta lì. Se non riesce torna al ramo di
+/// prima, a meno che con `keep` l'unione resti aperta.
+pub fn merge_into(path: &Path, target: &str, keep: bool) -> Result<usize> {
     let git = work::ready(path)?;
     let work = work::status(&git)?;
     let Some(current) = work.branch.clone() else {
@@ -284,8 +285,10 @@ pub fn merge_into(path: &Path, target: &str) -> Result<usize> {
     // Le modifiche in sospeso seguirebbero nell'altro ramo senza essere unite.
     work::saved(&work)?;
     go(&git, target)?;
-    merge(path, &current).inspect_err(|_| {
-        let _ = go(&git, &current);
+    merge(path, &current, keep).inspect_err(|_| {
+        if work::ready(path).is_ok() {
+            let _ = go(&git, &current);
+        }
     })
 }
 

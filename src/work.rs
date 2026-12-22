@@ -34,6 +34,8 @@ pub struct Work {
     pub published: bool,
     /// C'è un remote a cui caricare.
     pub remote: bool,
+    /// C'è un'unione da finire: restano file in conflitto o manca solo il commit.
+    pub merging: bool,
     /// Commit non ancora caricati, e commit del server (all'ultimo controllo) non ancora scaricati.
     pub ahead: usize,
     pub behind: usize,
@@ -130,6 +132,7 @@ pub fn status(git: &Git) -> Result<Work> {
     ])?;
     let (mut w, has_commits) = parse_status(&out);
     w.remote = !git.remotes().is_empty();
+    w.merging = in_progress(git, "MERGE_HEAD")?;
     let special = |c: &Change| c.path.ends_with('/') || c.kind == "deleted";
     if w.changes.iter().any(special) {
         let top = git.toplevel()?;
@@ -155,19 +158,35 @@ pub fn status(git: &Git) -> Result<Work> {
     Ok(w)
 }
 
-/// Il repo dalla sua radice (i percorsi di `status` partono da lì), se non è a metà di un'operazione.
-pub(crate) fn ready(path: &Path) -> Result<Git> {
+fn in_progress(git: &Git, name: &str) -> Result<bool> {
+    let p = git.run(&["rev-parse", "--path-format=absolute", "--git-path", name])?;
+    Ok(PathBuf::from(p.trim_end_matches(['\n', '\r'])).exists())
+}
+
+/// Il repo dalla sua radice: i percorsi di `status` partono da lì.
+pub(crate) fn at_top(path: &Path) -> Result<Git> {
     let git = Git::new(path);
-    let git = Git::new(git.toplevel()?);
+    Ok(quiet(&Git::new(git.toplevel()?)))
+}
+
+/// Come `at_top`, ma solo se il repo non è a metà di un'operazione.
+pub(crate) fn ready(path: &Path) -> Result<Git> {
+    let git = at_top(path)?;
+    if in_progress(&git, "MERGE_HEAD")? {
+        bail!(
+            "{}",
+            tr!(
+                "Nel progetto c'è un'unione da finire: aprilo in Progetti e completala o annullala."
+            )
+        );
+    }
     for name in [
-        "MERGE_HEAD",
         "CHERRY_PICK_HEAD",
         "REVERT_HEAD",
         "rebase-merge",
         "rebase-apply",
     ] {
-        let p = git.run(&["rev-parse", "--path-format=absolute", "--git-path", name])?;
-        if PathBuf::from(p.trim_end_matches(['\n', '\r'])).exists() {
+        if in_progress(&git, name)? {
             bail!(
                 "{}",
                 tr!(
@@ -176,7 +195,7 @@ pub(crate) fn ready(path: &Path) -> Result<Git> {
             );
         }
     }
-    Ok(quiet(&git))
+    Ok(git)
 }
 
 /// Il messaggio di git senza il comando che l'ha prodotto.
@@ -254,6 +273,23 @@ fn overlap(a: &[&Change], b: &[&Change]) -> bool {
     inside(a, b) || inside(b, a)
 }
 
+/// Commit di ciò che è già nell'indice.
+pub(crate) fn commit_prepared(git: &Git, message: &str) -> Result<()> {
+    commit_with(git, &["commit", "-q", "-F", "-"], message)
+}
+
+pub(crate) fn commit_with(git: &Git, args: &[&str], message: &str) -> Result<()> {
+    let run = || git.run_stdin(args, message.as_bytes());
+    // Il primo tentativo può servire solo a correggere l'email (hook `pre-commit`).
+    run()
+        .or_else(|e| match format!("{e:#}").contains(identity_fixed()) {
+            true => run(),
+            false => Err(e),
+        })
+        .map(|_| ())
+        .map_err(|e| anyhow!("{}", tr!("Commit non fatto. {}", said(&e))))
+}
+
 /// Commit dei soli `files` (percorsi di `status`). Gli altri restano com'erano, anche quelli già
 /// preparati con `git add`. Se il commit non riesce, tutto torna com'era.
 pub fn commit(path: &Path, message: &str, files: &[String]) -> Result<()> {
@@ -310,16 +346,7 @@ pub fn commit(path: &Path, message: &str, files: &[String]) -> Result<()> {
         .collect();
     let entries = git.run(&["ls-files", "-s", "-z"])?;
     let saved = SavedIndex::new(&git)?;
-    let done = prepare(&git, &chosen, &staged).and_then(|()| {
-        let run = || git.run_stdin(&["commit", "-q", "-F", "-"], message.as_bytes());
-        run()
-            .or_else(|e| match format!("{e:#}").contains(identity_fixed()) {
-                true => run(),
-                false => Err(e),
-            })
-            .map(|_| ())
-            .map_err(|e| anyhow!("{}", tr!("Commit non fatto. {}", said(&e))))
-    });
+    let done = prepare(&git, &chosen, &staged).and_then(|()| commit_prepared(&git, message));
     if let Err(e) = done {
         saved.restore(&git)?;
         return Err(e);
@@ -564,9 +591,10 @@ pub(crate) fn overwritten(git: &Git, incoming: &str) -> Result<Option<String>> {
         }))
 }
 
-/// Scarica le modifiche dal server e le unisce. Se toccano le stesse righe rimette tutto com'era.
-/// Restituisce quanti commit sono arrivati.
-pub fn pull(path: &Path) -> Result<usize> {
+/// Scarica le modifiche dal server e le unisce. Se toccano le stesse righe l'errore è un `Conflict`:
+/// rimette tutto com'era o, con `keep`, lascia l'unione aperta per scegliere cosa tenere (vedi
+/// `conflicts`). Restituisce quanti commit sono arrivati.
+pub fn pull(path: &Path, keep: bool) -> Result<usize> {
     let git = ready(path)?;
     let l = link(&git, &status(&git)?)?;
     let remote = l.remote.as_ref().unwrap_or(&l.fallback);
@@ -594,7 +622,22 @@ pub fn pull(path: &Path) -> Result<usize> {
             tr!("Fai prima un commit di quello che c'è qui, poi riprova.")
         );
     }
-    join(&git, path, &work, theirs, From::Server)
+    join(&git, path, &work, theirs, From::Server, keep)
+}
+
+/// Un'unione che cambia le stesse righe da due parti: si può rifare lasciando scegliere cosa tenere.
+#[derive(Debug)]
+pub struct Conflict {
+    pub text: String,
+    pub files: usize,
+}
+
+impl std::error::Error for Conflict {}
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
 }
 
 /// Da dove arrivano i commit da unire: cambiano solo le frasi.
@@ -619,9 +662,16 @@ pub(crate) fn saved(work: &Work) -> Result<()> {
     Ok(())
 }
 
-/// Unisce `theirs` (un commit) nel ramo attuale. Se toccano le stesse righe rimette tutto com'era.
+/// Unisce `theirs` (un commit) nel ramo attuale; `keep` come in `pull`.
 /// Restituisce quanti commit sono arrivati.
-pub(crate) fn join(git: &Git, path: &Path, work: &Work, theirs: &str, from: From) -> Result<usize> {
+pub(crate) fn join(
+    git: &Git,
+    path: &Path,
+    work: &Work,
+    theirs: &str,
+    from: From,
+    keep: bool,
+) -> Result<usize> {
     let count = |range: String| -> Result<usize> {
         Ok(git.run(&["rev-list", "--count", &range])?.trim().parse()?)
     };
@@ -704,22 +754,21 @@ pub(crate) fn join(git: &Git, path: &Path, work: &Work, theirs: &str, from: From
         args.push("--allow-unrelated-histories");
     }
     if let Err(e) = merge(&args) {
-        let conflict = status(git)?.changes.iter().any(|c| c.kind == "conflict");
-        if ready(path).is_err() {
+        let changes = status(git)?.changes;
+        let files = changes.iter().filter(|c| c.kind == "conflict").count();
+        if ready(path).is_err() && !(keep && files > 0) {
             git.run(&["merge", "--abort"])?;
         }
-        if conflict {
-            bail!(
-                "{}",
-                match from {
-                    From::Server => tr!(
-                        "Qui e su GitHub sono cambiate le stesse righe: ho rimesso tutto com'era. Questa unione va fatta a mano, in un editor."
-                    ),
-                    From::Branch(name) => tr!(
-                        "Il ramo attuale e «{name}» cambiano le stesse righe: ho rimesso tutto com'era. Questa unione va fatta a mano, in un editor."
-                    ),
-                }
-            );
+        if files > 0 {
+            let text = match from {
+                From::Server => tr!(
+                    "Qui e su GitHub sono cambiate le stesse righe. Per ora non è cambiato niente: scegli tu cosa tenere."
+                ),
+                From::Branch(name) => tr!(
+                    "Il ramo attuale e «{name}» cambiano le stesse righe. Per ora non è cambiato niente: scegli tu cosa tenere."
+                ),
+            };
+            return Err(Conflict { text, files }.into());
         }
         bail!("{}", said(&e));
     }

@@ -1,18 +1,22 @@
 //! Le azioni che l'interfaccia può chiedere. Ognuna restituisce i dati o un messaggio d'errore da mostrare.
 
-use crate::{gui, install, settings::Settings, tray};
-use anyhow::{Context, Result, bail};
+use crate::{gui, install, tray};
+use anyhow::{Context, Result};
 use ghswitch::api::{
     self, AccountEdit, EditOutcome, Overview, OwnerChoice, ProjectView, RepoList, TokenCheck,
+    ensure_active,
 };
 use ghswitch::authors::{Fixed, OldEmails};
 use ghswitch::branches::{self, Branches};
+use ghswitch::changes::{self, Commit, Diff};
+use ghswitch::conflicts::{self, Answer, Conflicted};
 use ghswitch::lang::{self, tr, ts};
-use ghswitch::work;
-use ghswitch::{prompt, signatures};
+use ghswitch::manage::{self, NewVersion, RepoDetails, RepoEdit};
+use ghswitch::settings::Settings;
+use ghswitch::work::{self, Conflict};
+use ghswitch::{agents, commands, signatures};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_autostart::ManagerExt;
 use tauri_plugin_dialog::DialogExt;
@@ -42,37 +46,12 @@ async fn change<T: Send + 'static>(
     out
 }
 
-/// Lancia un comando di ghswitch (lo stesso del terminale); le sue domande si aprono in una finestra.
-/// `false` se l'utente ha risposto di no o ha chiuso una domanda.
 fn cli(dir: &Path, args: &[&str]) -> Result<bool> {
-    let mut cmd = Command::new(install::exe()?);
-    ghswitch::git::no_console(&mut cmd);
-    let out = cmd
-        .args(args)
-        .current_dir(dir)
-        .env("GHSWITCH_ASK", "window")
-        .stdin(Stdio::null())
-        .output()
-        .with_context(|| tr!("Non riesco ad avviare ghswitch"))?;
-    if out.status.success() {
-        return Ok(!cancelled(&String::from_utf8_lossy(&out.stdout)));
-    }
-    let err = String::from_utf8_lossy(&out.stderr);
-    let err = err.trim();
-    let err = err.strip_prefix(ts!("Errore: ")).unwrap_or(err);
-    if err == prompt::cancelled() {
-        return Ok(false);
-    }
-    bail!("{err}")
+    commands::launch(&install::exe()?, dir, args)
 }
 
 fn home() -> PathBuf {
     dirs::home_dir().unwrap_or_else(|| PathBuf::from("."))
-}
-
-/// `true` se l'utente ha detto no a una delle domande del comando.
-fn cancelled(output: &str) -> bool {
-    output.lines().any(|l| l.starts_with(prompt::cancelled()))
 }
 
 // ------------------------------------------------------------- account
@@ -206,7 +185,7 @@ pub async fn assign_owner(app: AppHandle, account: String, owner: String) -> Rep
 
 #[tauri::command]
 pub async fn projects(app: AppHandle) -> Reply<Vec<ProjectView>> {
-    let list = background(|| api::projects(&Settings::load().effective_roots())).await?;
+    let list = background(|| Settings::load().projects()).await?;
     app.state::<tray::Recent>().replace(&list);
     tray::refresh(&app);
     Ok(list)
@@ -292,17 +271,6 @@ pub async fn create_repo(
 
 // ------------------------------------------------------------- commit e caricamento
 
-/// Senza ghswitch attivo git userebbe firma e accesso di prima: meglio non fare niente.
-fn ensure_active() -> Result<()> {
-    if !api::overview()?.active {
-        bail!(
-            "{}",
-            tr!("Prima attiva ghswitch: altrimenti git userebbe l'account sbagliato.")
-        );
-    }
-    Ok(())
-}
-
 #[tauri::command]
 pub async fn commit(
     app: AppHandle,
@@ -326,11 +294,154 @@ pub async fn push(app: AppHandle, path: PathBuf) -> Reply<Option<String>> {
     .await
 }
 
+/// Com'è andata un'unione. Con un conflitto non è un errore: l'interfaccia chiede cosa tenere.
+#[derive(Serialize)]
+pub struct Joined {
+    commits: usize,
+    /// Perché serve una scelta, e su quanti file.
+    conflict: Option<(String, usize)>,
+}
+
+fn joined(result: Result<usize>) -> Result<Joined> {
+    match result {
+        Ok(commits) => Ok(Joined {
+            commits,
+            conflict: None,
+        }),
+        Err(e) => match e.downcast::<Conflict>() {
+            Ok(c) => Ok(Joined {
+                commits: 0,
+                conflict: Some((c.text, c.files)),
+            }),
+            Err(e) => Err(e),
+        },
+    }
+}
+
+/// `keep`: se c'è un conflitto lascia l'unione aperta, per scegliere cosa tenere.
 #[tauri::command]
-pub async fn pull(app: AppHandle, path: PathBuf) -> Reply<usize> {
+pub async fn pull(app: AppHandle, path: PathBuf, keep: bool) -> Reply<Joined> {
     change(&app, move || {
         ensure_active()?;
-        work::pull(&path)
+        joined(work::pull(&path, keep))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn conflicts(path: PathBuf) -> Reply<Vec<Conflicted>> {
+    background(move || conflicts::list(&path)).await
+}
+
+#[tauri::command]
+pub async fn resolve(path: PathBuf, file: String, answer: Answer) -> Reply<()> {
+    background(move || conflicts::resolve(&path, &file, &answer)).await
+}
+
+/// Completa l'unione o, con `cancel`, torna a prima.
+#[tauri::command]
+pub async fn end_merge(app: AppHandle, path: PathBuf, cancel: bool) -> Reply<()> {
+    change(&app, move || {
+        if cancel {
+            return conflicts::abort(&path);
+        }
+        ensure_active()?;
+        conflicts::finish(&path)
+    })
+    .await
+}
+
+/// Le modifiche di un file o, se `commit`, quelle del commit con quel codice.
+#[tauri::command]
+pub async fn look(path: PathBuf, what: String, commit: bool) -> Reply<Diff> {
+    background(move || match commit {
+        true => changes::look_commit(&path, &what),
+        false => changes::look(&path, &what),
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn discard(app: AppHandle, path: PathBuf, files: Vec<String>) -> Reply<()> {
+    change(&app, move || changes::discard(&path, &files, to_trash)).await
+}
+
+fn to_trash(path: &Path) -> Result<()> {
+    #[allow(unused_mut)]
+    let mut trash = trash::TrashContext::default();
+    // Senza passare dal Finder: il Mac chiederebbe il permesso di comandarlo.
+    #[cfg(target_os = "macos")]
+    {
+        use trash::macos::{DeleteMethod, TrashContextExtMacos};
+        trash.set_delete_method(DeleteMethod::NsFileManager);
+    }
+    trash.delete(path).map_err(|e| {
+        anyhow::anyhow!(
+            "{}",
+            tr!(
+                "Non riesco a mettere nel Cestino {}, quindi non l'ho toccato: {e}",
+                path.display()
+            )
+        )
+    })
+}
+
+#[tauri::command]
+pub async fn history(path: PathBuf) -> Reply<Vec<Commit>> {
+    background(move || changes::history(&path)).await
+}
+
+/// Toglie l'ultimo commit e ne restituisce il messaggio.
+#[tauri::command]
+pub async fn undo_commit(app: AppHandle, path: PathBuf, id: String) -> Reply<String> {
+    change(&app, move || changes::undo_last(&path, &id)).await
+}
+
+#[tauri::command]
+pub async fn revert_commit(app: AppHandle, path: PathBuf, id: String) -> Reply<()> {
+    change(&app, move || {
+        ensure_active()?;
+        changes::revert(&path, &id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn repo_details(repo: String) -> Reply<RepoDetails> {
+    background(move || manage::details(&repo)).await
+}
+
+#[tauri::command]
+pub async fn edit_repo(repo: String, edit: RepoEdit) -> Reply<()> {
+    background(move || manage::update(&repo, &edit)).await
+}
+
+#[tauri::command]
+pub async fn invite(repo: String, login: String, write: bool) -> Reply<bool> {
+    background(move || manage::invite(&repo, &login, write)).await
+}
+
+#[tauri::command]
+pub async fn remove_person(repo: String, login: String) -> Reply<()> {
+    background(move || manage::remove_person(&repo, &login)).await
+}
+
+#[tauri::command]
+pub async fn cancel_invite(repo: String, id: u64) -> Reply<()> {
+    background(move || manage::cancel_invite(&repo, id)).await
+}
+
+#[tauri::command]
+pub async fn delete_repo(repo: String, typed: String) -> Reply<()> {
+    background(move || manage::delete(&repo, &typed)).await
+}
+
+/// Una versione più nuova di questa, se `pacchetto.sh` ha potuto dire all'app dove cercarla.
+#[tauri::command]
+pub async fn new_version() -> Reply<Option<NewVersion>> {
+    background(|| match option_env!("GHSWITCH_REPO_ID") {
+        Some(id) if !id.is_empty() => manage::newer(id, env!("CARGO_PKG_VERSION")),
+        _ => Ok(None),
     })
     .await
 }
@@ -350,16 +461,22 @@ pub async fn switch_branch(app: AppHandle, path: PathBuf, name: String) -> Reply
     change(&app, move || branches::switch(&path, &name)).await
 }
 
-/// Unisce `name` nel ramo attuale o, con `into`, il ramo attuale in `name`.
+/// Unisce `name` nel ramo attuale o, con `into`, il ramo attuale in `name`. `keep` come in `pull`.
 #[tauri::command]
-pub async fn merge_branch(app: AppHandle, path: PathBuf, name: String, into: bool) -> Reply<usize> {
+pub async fn merge_branch(
+    app: AppHandle,
+    path: PathBuf,
+    name: String,
+    into: bool,
+    keep: bool,
+) -> Reply<Joined> {
     change(&app, move || {
         ensure_active()?;
-        if into {
-            branches::merge_into(&path, &name)
+        joined(if into {
+            branches::merge_into(&path, &name, keep)
         } else {
-            branches::merge(&path, &name)
-        }
+            branches::merge(&path, &name, keep)
+        })
     })
     .await
 }
@@ -431,6 +548,9 @@ pub async fn clone_repo(
             .to_str()
             .with_context(|| tr!("Il percorso della cartella contiene caratteri non validi"))?;
         let done = cli(&home(), &["clone", "--", &full_name, dest_text])?;
+        if done {
+            Settings::load().unhide(&dest)?;
+        }
         Ok(done.then_some(dest))
     })
     .await
@@ -441,6 +561,13 @@ pub async fn clone_repo(
 #[derive(Serialize)]
 pub struct SettingsView {
     roots: Vec<PathBuf>,
+    /// Tolti dall'elenco: progetti e repo di GitHub.
+    hidden: Vec<PathBuf>,
+    hidden_repos: Vec<String>,
+    /// Gli agenti AI trovati su questo computer.
+    agents: Vec<agents::AgentView>,
+    /// Cosa scrivere nella configurazione degli altri.
+    agent_config: String,
     home: PathBuf,
     autostart: bool,
     /// Dai commit nuovi si tolgono le firme degli assistenti AI.
@@ -454,8 +581,14 @@ pub struct SettingsView {
 pub async fn settings(app: AppHandle) -> Reply<SettingsView> {
     let autostart = app.autolaunch().is_enabled().unwrap_or(false);
     background(move || {
+        let saved = Settings::load();
+        let exe = install::exe()?;
         Ok(SettingsView {
-            roots: Settings::load().roots,
+            roots: saved.roots,
+            hidden: saved.hidden,
+            hidden_repos: saved.hidden_repos,
+            agents: agents::list(&home(), &exe),
+            agent_config: agents::example(&exe),
             home: home(),
             autostart,
             no_ai: signatures::removing(),
@@ -473,6 +606,43 @@ pub async fn set_no_ai(on: bool) -> Reply<()> {
             install::ensure_stable()?;
         }
         signatures::set_removing(on)
+    })
+    .await
+}
+
+/// Toglie un progetto dall'elenco o, con `hidden` falso, ce lo rimette. Sul disco non cambia niente.
+#[tauri::command]
+pub async fn hide_project(app: AppHandle, path: PathBuf, hidden: bool) -> Reply<()> {
+    let project = path.clone();
+    background(move || match hidden {
+        true => Settings::load().hide(&path),
+        false => Settings::load().unhide(&path),
+    })
+    .await?;
+    if hidden {
+        app.state::<tray::Recent>().forget(&project);
+        tray::refresh(&app);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn hide_repo(repo: String, hidden: bool) -> Reply<()> {
+    background(move || match hidden {
+        true => Settings::load().hide_repo(&repo),
+        false => Settings::load().unhide_repo(&repo),
+    })
+    .await
+}
+
+/// Collega ghswitch a un agente AI, o lo scollega.
+#[tauri::command]
+pub async fn connect_agent(id: String, on: bool) -> Reply<()> {
+    background(move || {
+        if on {
+            install::ensure_stable()?;
+        }
+        agents::connect(&home(), &id, on.then_some(&install::exe()?))
     })
     .await
 }
@@ -541,12 +711,25 @@ pub fn open_github(app: AppHandle, page: String) -> Reply<()> {
     let url = match page.as_str() {
         "new-token" => TOKEN_URL.to_string(),
         "tokens" => "https://github.com/settings/tokens".to_string(),
+        // `proprietario/nome/settings`: le impostazioni del repo.
+        page if page.strip_suffix("/settings").is_some_and(is_repo_name) => {
+            format!("https://github.com/{page}")
+        }
         repo if is_repo_name(repo) => format!("https://github.com/{repo}"),
         _ => return Err(ts!("Pagina non valida.").into()),
     };
     app.opener()
         .open_url(url, None::<&str>)
         .map_err(|e| tr!("Non riesco ad aprire il browser: {e}"))
+}
+
+/// La pagina di una versione nuova, com'è arrivata da `new_version`.
+#[tauri::command]
+pub fn open_download(app: AppHandle, page: String) -> Reply<()> {
+    match page.strip_prefix("https://github.com/") {
+        Some(repo) => open_github(app, repo.to_string()),
+        None => Err(ts!("Pagina non valida.").into()),
+    }
 }
 
 fn is_repo_name(s: &str) -> bool {
@@ -592,11 +775,5 @@ mod tests {
         ] {
             assert!(!is_repo_name(bad), "{bad}");
         }
-    }
-
-    #[test]
-    fn a_refused_question_is_not_a_success() {
-        assert!(cancelled("Annullato. Nessuna modifica."));
-        assert!(!cancelled("Prima: x\nOra: y"));
     }
 }
