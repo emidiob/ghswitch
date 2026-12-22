@@ -934,3 +934,51 @@ fn a_push_stopped_after_rewriting_the_commits_goes_on_by_itself() {
         "rifatto"
     );
 }
+
+#[test]
+fn a_renamed_repo_keeps_its_local_projects_linked() {
+    let env = TestEnv::new();
+    let server = github("emi", &[]);
+    for (name, answer) in [("Ghswitch", 404), ("preso", 200)] {
+        server.mock(|when, then| {
+            when.method(GET).path(format!("/repos/emi/{name}"));
+            then.status(answer)
+                .json_body(json!({ "full_name": format!("emi/{name}") }));
+        });
+    }
+    let patch = server.mock(|when, then| {
+        when.method(httpmock::Method::PATCH)
+            .path("/repos/emi/GITHUB_SWITCH")
+            .json_body(json!({ "name": "Ghswitch" }));
+        then.status(200)
+            .json_body(json!({ "full_name": "emi/Ghswitch", "private": true, "clone_url": "" }));
+    });
+    let _g = enter(&env, Some(&server));
+    add("personale", "e@x.it", &["emi"]);
+    let https = env.repo("Uno", Some("https://github.com/Emi/github_switch.git"));
+    let ssh = env.repo("due", Some("git@github.com:emi/GITHUB_SWITCH"));
+    let other = env.repo("tre", Some("https://github.com/emi/GITHUB_SWITCH-2.git"));
+    let roots = [env.work.clone()];
+    let rename = |new: &str| api::rename_repo("emi/GITHUB_SWITCH", new, &roots);
+    for bad in ["preso", "con spazi", "", "a/b", "x.git", "GITHUB_SWITCH"] {
+        assert!(rename(bad).is_err(), "{bad}");
+    }
+    assert!(api::rename_repo("altri/x", "y", &roots).is_err());
+    patch.assert_calls(0);
+    assert_eq!(rename(" Ghswitch ").unwrap(), "emi/Ghswitch");
+    patch.assert();
+    let url = |dir: &Path| env.git(dir, &["config", "remote.origin.url"]);
+    assert_eq!(url(&https), "https://github.com/Emi/Ghswitch.git");
+    assert_eq!(url(&ssh), "git@github.com:emi/Ghswitch");
+    assert_eq!(url(&other), "https://github.com/emi/GITHUB_SWITCH-2.git");
+
+    assert!(api::rename_folder(&https, "due").is_err());
+    assert!(api::rename_folder(&https, "../fuori").is_err());
+    let moved = api::rename_folder(&https, "UNO").unwrap();
+    assert_eq!(url(&moved), "https://github.com/Emi/Ghswitch.git");
+    let names: Vec<_> = std::fs::read_dir(&env.work)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert!(names.contains(&"UNO".to_string()) && !names.contains(&"Uno".to_string()));
+}

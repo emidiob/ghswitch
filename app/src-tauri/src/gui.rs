@@ -50,6 +50,8 @@ pub fn run(visible: bool) {
             actions::check_token,
             actions::add_account,
             actions::owner_choices,
+            actions::rename_repo,
+            actions::rename_folder,
             actions::update_account,
             actions::commit,
             actions::push,

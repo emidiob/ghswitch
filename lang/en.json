@@ -810,5 +810,19 @@
   "Elimina anche da GitHub": "Delete from GitHub too",
   "Elimina": "Delete",
   "Ramo {branch} eliminato": "Branch {branch} deleted",
-  "Nome": "Name"
+  "Nome": "Name",
+  "«{new}» non va bene come nome: usa solo lettere, numeri, «-», «_» e «.».": "“{new}” isn't a valid name: use only letters, numbers, “-”, “_” and “.”.",
+  "Il repo si chiama già così.": "The repo already has this name.",
+  "Su GitHub c'è già {taken}: scegli un altro nome.": "{taken} already exists on GitHub: choose another name.",
+  "C'è già una cartella «{new}» nello stesso posto.": "There's already a folder “{new}” in the same place.",
+  "Il progetto è aperto in più cartelle collegate (worktree): spostandolo si romperebbero.": "The project is open in several linked folders (worktrees): moving it would break them.",
+  "Non riesco a rinominare la cartella {}": "I can't rename the folder {}",
+  "Cambia nome a {repo}": "Rename {repo}",
+  "Nome nuovo": "New name",
+  "Cambia nome": "Rename",
+  "Cambia nome…": "Rename…",
+  "I vecchi link portano da soli al nome nuovo, finché non crei un altro repo con il nome di prima.": "Old links lead to the new name by themselves, until you create another repo with the previous name.",
+  "Cambia nome anche alla cartella «{folder}» su questo computer. Prima chiudi i programmi che la usano.": "Also rename the folder “{folder}” on this computer. Close the programs using it first.",
+  "Il repo ha il nome nuovo, ma la cartella no. {error}": "The repo has the new name, but the folder doesn't. {error}",
+  "{old} ora si chiama {name}": "{old} is now called {name}"
 }

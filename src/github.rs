@@ -202,6 +202,20 @@ impl GitHub {
         resp.body_mut().read_json().map_err(|_| bad_body())
     }
 
+    /// Cambia nome a `owner/repo`. GitHub continua a rispondere anche al nome vecchio.
+    pub fn rename_repo(&self, owner: &str, repo: &str, new: &str) -> Result<RepoInfo> {
+        let resp = self
+            .agent
+            .patch(self.url(&format!("/repos/{}/{}", enc(owner), enc(repo))))
+            .header("Authorization", format!("Bearer {}", self.token))
+            .header("User-Agent", "ghswitch")
+            .header("Accept", "application/vnd.github+json")
+            .send_json(serde_json::json!({ "name": new }))
+            .map_err(|e| unreachable_error(&e))?;
+        let mut resp = ok_or_error(resp)?;
+        resp.body_mut().read_json().map_err(|_| bad_body())
+    }
+
     /// Scarica tutte le pagine di una lista, seguendo `Link: <…>; rel="next"`.
     /// Il token viene mandato solo a indirizzi che iniziano con l'URL di base.
     fn get_pages<T: serde::de::DeserializeOwned>(&self, first: &str) -> Result<Vec<T>> {

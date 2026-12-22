@@ -60,6 +60,17 @@ impl Settings {
         self.add_root(dir)
     }
 
+    /// Una cartella in cui si cerca ha cambiato nome.
+    pub fn moved(&mut self, from: &Path, to: &Path) -> Result<()> {
+        if !self.roots.iter().any(|r| r == from) {
+            return Ok(());
+        }
+        for r in self.roots.iter_mut().filter(|r| *r == from) {
+            *r = to.to_path_buf();
+        }
+        self.save()
+    }
+
     pub fn remove_root(&mut self, dir: &Path) -> Result<()> {
         self.roots.retain(|r| r != dir);
         self.save()

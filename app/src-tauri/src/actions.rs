@@ -145,6 +145,25 @@ pub async fn new_repo(owner: String, name: String, private: bool) -> Reply<Strin
     background(move || api::new_repo(&owner, &name, private)).await
 }
 
+/// `repo` = `proprietario/nome`. Restituisce il nome completo nuovo.
+#[tauri::command]
+pub async fn rename_repo(app: AppHandle, repo: String, name: String) -> Reply<String> {
+    change(&app, move || {
+        api::rename_repo(&repo, &name, &Settings::load().effective_roots())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn rename_folder(app: AppHandle, path: PathBuf, name: String) -> Reply<PathBuf> {
+    change(&app, move || {
+        let to = api::rename_folder(&path, &name)?;
+        Settings::load().moved(&path, &to)?;
+        Ok(to)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn owner_choices(name: String) -> Reply<Vec<OwnerChoice>> {
     background(move || api::owner_choices(&name)).await

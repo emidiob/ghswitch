@@ -17,6 +17,7 @@ use crate::tokens::{forget, token_store};
 use crate::{authors, gitconfig, hooks, work};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -208,6 +209,122 @@ pub fn new_repo(owner: &str, repo: &str, private: bool) -> Result<String> {
     let (login, _) = gh.user()?;
     let created = gh.create_repo(owner, repo, private, login.eq_ignore_ascii_case(owner))?;
     Ok(created.full_name)
+}
+
+/// Cambia nome a un repo su GitHub e aggiorna il collegamento dei progetti di questo computer (sotto
+/// `roots`). Restituisce `proprietario/nome` come lo scrive GitHub.
+pub fn rename_repo(full: &str, new: &str, roots: &[PathBuf]) -> Result<String> {
+    let (owner, repo) = full
+        .split_once('/')
+        .with_context(|| tr!("Nome del progetto non valido"))?;
+    let new = new.trim();
+    if !commands::owner::valid_repo(new) || new.to_ascii_lowercase().ends_with(".git") {
+        bail!(
+            "{}",
+            tr!("«{new}» non va bene come nome: usa solo lettere, numeri, «-», «_» e «.».")
+        );
+    }
+    if new == repo {
+        bail!("{}", tr!("Il repo si chiama già così."));
+    }
+    let store = AccountStore::load()?;
+    let Some(account) = store.owner_of(owner) else {
+        bail!("{}", tr!("Nessun account gestisce {owner}."));
+    };
+    let gh = client_for(account)?;
+    // Un nome usato in passato rimanda al repo di adesso: quello è libero.
+    let wanted = format!("{owner}/{new}");
+    if !new.eq_ignore_ascii_case(repo)
+        && let Some(taken) = gh.repo_full_name(owner, new)?
+        && taken.eq_ignore_ascii_case(&wanted)
+    {
+        bail!(
+            "{}",
+            tr!("Su GitHub c'è già {taken}: scegli un altro nome.")
+        );
+    }
+    let done = gh.rename_repo(owner, repo, new)?.full_name;
+    // Il nome vecchio continua a funzionare: un progetto che non si riesce ad aggiornare non è un errore.
+    let name = done.split_once('/').map_or(new, |(_, n)| n);
+    let mut seen = HashSet::new();
+    for path in roots.iter().flat_map(|r| find_repos(r, DEFAULT_DEPTH)) {
+        if seen.insert(path.clone()) {
+            let _ = follow_rename(&Git::new(&path), owner, repo, name);
+        }
+    }
+    Ok(done)
+}
+
+/// I collegamenti a `owner/repo` puntano al nome nuovo; il resto dell'indirizzo non cambia.
+fn follow_rename(git: &Git, owner: &str, repo: &str, new: &str) -> Result<()> {
+    for (name, _) in git.remotes() {
+        for (key, flag) in [("url", None), ("pushurl", Some("--push"))] {
+            let key = format!("remote.{name}.{key}");
+            let Ok(stored) = git.run(&["config", "--local", "--get", &key]) else {
+                continue;
+            };
+            let Some(url) = renamed_url(stored.trim(), owner, repo, new) else {
+                continue;
+            };
+            let mut args = vec!["remote", "set-url"];
+            args.extend(flag);
+            args.extend([name.as_str(), url.as_str()]);
+            git.run(&args)?;
+        }
+    }
+    Ok(())
+}
+
+fn renamed_url(url: &str, owner: &str, repo: &str, new: &str) -> Option<String> {
+    let r = parse_github_url(url)?;
+    if !r.owner.eq_ignore_ascii_case(owner) || !r.repo.eq_ignore_ascii_case(repo) {
+        return None;
+    }
+    let (start, last) = url.trim_end_matches('/').rsplit_once('/')?;
+    let end = if last.to_ascii_lowercase().ends_with(".git") {
+        ".git"
+    } else {
+        ""
+    };
+    Some(format!("{start}/{new}{end}"))
+}
+
+/// Cambia nome alla cartella di un progetto, nello stesso posto. Restituisce il percorso nuovo.
+pub fn rename_folder(path: &Path, new: &str) -> Result<PathBuf> {
+    let git = work::ready(path)?;
+    let new = new.trim();
+    let parent = path
+        .parent()
+        .filter(|_| commands::owner::valid_repo(new))
+        .with_context(|| tr!("Nome del progetto non valido"))?;
+    let to = parent.join(new);
+    if to == path {
+        return Ok(to);
+    }
+    // Sul Mac «Prova» e «prova» sono la stessa cartella: cambiare solo le maiuscole si può.
+    if to.symlink_metadata().is_ok() && !hooks::same_path(&to, path) {
+        bail!(
+            "{}",
+            tr!("C'è già una cartella «{new}» nello stesso posto.")
+        );
+    }
+    let shared = git.run(&["worktree", "list", "--porcelain"])?;
+    if shared
+        .lines()
+        .filter(|l| l.starts_with("worktree "))
+        .count()
+        > 1
+    {
+        bail!(
+            "{}",
+            tr!(
+                "Il progetto è aperto in più cartelle collegate (worktree): spostandolo si romperebbero."
+            )
+        );
+    }
+    std::fs::rename(path, &to)
+        .with_context(|| tr!("Non riesco a rinominare la cartella {}", path.display()))?;
+    Ok(to)
 }
 
 /// I proprietari proponibili per un account esistente: i suoi, il login e le sue organizzazioni.

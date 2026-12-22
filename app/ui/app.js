@@ -311,6 +311,39 @@ async function changeOwner(x) {
   toast(done[0] ? t("{project} ora è di {account}", { project: x.name, account: select.value }) : t("Annullato, non è cambiato niente"));
 }
 
+const canRename = (r) => state.overview.accounts.some((a) => a.owners.some((o) => o.toLowerCase() === r.full_name.split("/")[0].toLowerCase()));
+
+/** Cambia nome a un repo su GitHub; `x` è il suo progetto su questo computer, se c'è. */
+async function renameRepo(repo, x) {
+  const [owner, old] = repo.split("/");
+  const name = el("input", { type: "text", value: old, autocomplete: "off", spellcheck: false, required: true, pattern: "[A-Za-z0-9._\\-]+", title: t("Solo lettere, numeri, trattini e punti, senza spazi") });
+  const folder = el("input", { type: "checkbox" });
+  const address = p("", "soft text");
+  const show = () => { address.textContent = t("Indirizzo: github.com/{owner}/{name}", { owner, name: name.value.trim() || "…" }); };
+  name.oninput = show;
+  show();
+  const done = await ask({
+    title: t("Cambia nome a {repo}", { repo: old }),
+    body: [
+      field(t("Nome nuovo"), name), address,
+      p(t("I vecchi link portano da soli al nome nuovo, finché non crei un altro repo con il nome di prima."), "soft"),
+      x && el("label", { class: "check" }, folder, el("span", { textContent: t("Cambia nome anche alla cartella «{folder}» su questo computer. Prima chiudi i programmi che la usano.", { folder: x.name }) })),
+    ].filter(Boolean),
+    action: t("Cambia nome"),
+    submit: async () => ({ full: await invoke("rename_repo", { repo, name: name.value.trim() }) }),
+  });
+  if (!done) return;
+  const short = done.full.split("/")[1];
+  if (x && folder.checked) {
+    try { await invoke("rename_folder", { path: x.path, name: short }); }
+    catch (err) { showError(t("Il repo ha il nome nuovo, ma la cartella no. {error}", { error: err })); }
+  }
+  toast(t("{old} ora si chiama {name}", { old, name: short }));
+  projectsTouched();
+  if (state.repos) loadRepos();
+  scan();
+}
+
 /** I campi per un repo nuovo: di chi è, come si chiama, chi lo vede. */
 function repoFields(account, name) {
   const owners = state.overview.accounts.flatMap((a) => a.owners.map((o) => ({ owner: o, account: a.name, own: o.toLowerCase() === a.login.toLowerCase() })));
@@ -725,6 +758,7 @@ function stop(x) {
     el("div", { class: "about" }, p(REASONS()[x.reason], "soft"), p(x.path, "soft text")),
     el("div", { class: "row" },
       x.repo && !isOthers(x) && btn(t("Cambia proprietario"), () => changeOwner(x)),
+      x.repo && !isOthers(x) && x.account && btn(t("Cambia nome…"), () => renameRepo(x.repo, x)),
       isOthers(x) && !x.account && btn(t("È di un mio account"), () => assignOwner(ownerOf(x))),
       !isOthers(x) && x.account && x.work?.branch && !oldEmails && btn(t("Correggi i commit…"), () => fixHistory(x)),
       btn(t("Mostra cartella"), () => invoke("reveal", { path: x.path }).catch(showError)),
@@ -822,6 +856,7 @@ function githubPage() {
       el("span", { class: "names" },
         el("button", { type: "button", class: "link name", title: t("Apri {repo} su GitHub", { repo: r.full_name }), textContent: r.full_name, onclick: () => invoke("open_github", { page: r.full_name }).catch(showError) }),
         el("span", { class: "sub" }, r.private && icon("lock"), [r.private ? t("Privato") : t("Pubblico"), ago(Date.parse(r.updated_at) / 1000)].filter(Boolean).join(", "))),
+      canRename(r) && btn(t("Cambia nome…"), () => renameRepo(r.full_name, here)),
       here ? btn(t("Mostra cartella"), () => invoke("reveal", { path: here.path }).catch(showError))
         : Object.assign(btn(busy ? t("Scarico…") : t("Scarica"), () => download(r), "tint"), { disabled: busy }));
   });
