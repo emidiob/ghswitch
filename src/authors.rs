@@ -158,7 +158,9 @@ fn open(path: &Path, store: &AccountStore) -> Result<Git> {
     if git.run(&["symbolic-ref", "-q", "HEAD"]).is_err() {
         bail!(
             "{}",
-            tr!("Il progetto non è su un ramo: scegline uno nel tuo editor.")
+            tr!(
+                "Il progetto non è su un ramo: aprilo e premi «Rami…» per crearne o sceglierne uno."
+            )
         );
     }
     let others = others_history(&git, store);

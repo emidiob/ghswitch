@@ -449,7 +449,7 @@ function remedy(x, code) {
   const act = (text, cmd, done) => btn(text, () => projectAction(x, () => invoke(cmd, { path: x.path }), done));
   switch (code) {
     case "identity": return act(t("Correggi email"), "fix_identity", t("Email corretta in {project}", { project: x.name }));
-    case "history": return btn(t("Correggi i commit…"), () => fixHistory(x));
+    case "history": return x.work?.branch && btn(t("Correggi i commit…"), () => fixHistory(x));
     case "ssh": return act(t("Passa a HTTPS"), "use_https", t("{project} ora usa HTTPS", { project: x.name }));
     case "hooks_path": return act(t("Aggiungi i controlli"), "install_hooks", t("Controlli aggiunti a {project}", { project: x.name }));
     case "unknown_owner": return btn(t("Assegna a un account"), () => assignOwner(ownerOf(x)));
@@ -504,16 +504,111 @@ const pull = (x) => gitWork(x, async () => {
   toast(n ? `${x.name}: ${count(n, t("commit scaricato"), t("commit scaricati"))}` : t("{project} è già aggiornato", { project: x.name }));
 });
 
+/** I rami del progetto: crearne uno, passare a un altro, unirli, eliminarli. */
+async function showBranches(x) {
+  let found = null;
+  await run(x.path, async () => { found = await invoke("branches", { path: x.path }); });
+  if (!found) return;
+  const { current, main, branches } = found;
+  const act = (text, work, look = "") => btn(text, () => { dialog.close(); work(); }, look);
+  const row = (b) => {
+    const now = b.name === current;
+    const about = [
+      !b.local && t("solo su GitHub"),
+      !now && current && (b.ahead ? (b.ahead === 1 ? t("1 commit da unire") : t("{n} commit da unire", { n: b.ahead })) : t("già unito")),
+      ago(b.when),
+    ].filter(Boolean).join(", ");
+    return el("li", {},
+      el("div", { class: "grow" }, el("strong", { class: "text", textContent: b.name, title: b.name }), el("div", { class: "soft", textContent: about })),
+      now ? el("span", { class: "pill", textContent: t("attuale") }) : [
+        current && b.ahead > 0 && act(t("Unisci qui"), () => mergeBranch(x, b.name, current, false)),
+        act(t("Passa"), () => switchBranch(x, b.name)),
+        b.local && b.name !== main && act(t("Elimina…"), () => deleteBranch(x, b)),
+      ].filter(Boolean));
+  };
+  const mine = branches.find((b) => b.name === current);
+  await ask({
+    title: t("Rami di {project}", { project: x.name }),
+    body: [
+      !current && p(t("Il progetto non è su un ramo: di solito succede quando si scarica una versione precisa. Crea un ramo da qui per tenere le tue modifiche."), "warn"),
+      found.offline && p(t("Non riesco a raggiungere GitHub: i rami online sono quelli dell'ultima volta."), "warn"),
+      branches.length > 0 && el("ul", { class: "branches" }, branches.map(row)),
+      found.more > 0 && p(t("e altri {n} rami più vecchi, solo su GitHub", { n: found.more }), "soft"),
+      el("div", { class: "row" },
+        act(t("Nuovo ramo…"), () => newBranch(x, current), current ? "" : "primary"),
+        mine && main && main !== current && act(t("Unisci {from} in {into}", { from: current, into: main }), () => mergeBranch(x, current, main, true))),
+    ].filter(Boolean),
+    action: t("Chiudi"), notice: true,
+  });
+}
+
+async function newBranch(x, current) {
+  const name = el("input", { type: "text", spellcheck: false, autocomplete: "off", placeholder: t("per esempio nuova-pagina") });
+  const made = await ask({
+    title: t("Nuovo ramo in {project}", { project: x.name }),
+    body: [p(current ? t("Parte da {branch}, com'è adesso. Le modifiche non ancora salvate restano.", { branch: current }) : t("Parte da dove sei adesso. Le modifiche non ancora salvate restano."), "text"), field(t("Nome"), name)],
+    action: t("Crea ramo"),
+    submit: async () => {
+      const wanted = name.value.trim().replace(/\s+/g, "-");
+      if (!wanted) throw t("Scrivi il nome del ramo.");
+      await invoke("create_branch", { path: x.path, name: wanted });
+      return wanted;
+    },
+  });
+  if (made) projectAction(x, async () => {}, t("{project} è sul ramo {branch}", { project: x.name, branch: made }));
+}
+
+const switchBranch = (x, name) => projectAction(x, () => invoke("switch_branch", { path: x.path, name }), t("{project} è sul ramo {branch}", { project: x.name, branch: name }));
+
+/** Unisce `from` in `into`; con `away` ci si sposta prima su `into`. */
+async function mergeBranch(x, from, into, away) {
+  const go = await ask({
+    title: t("Unisci {from} in {into}", { from, into }),
+    body: [
+      p(t("I commit di {from} entrano in {into}. Su GitHub non cambia niente finché non premi «Push».", { from, into }), "text"),
+      away && p(t("Alla fine il progetto resta sul ramo {into}.", { into }), "soft"),
+      p(t("Se i due rami cambiano le stesse righe, rimetto tutto com'era e te lo dico."), "soft"),
+    ].filter(Boolean),
+    action: t("Unisci"),
+  });
+  if (!go) return;
+  await gitWork(x, async () => {
+    const n = await invoke("merge_branch", { path: x.path, name: away ? into : from, into: away });
+    toast(n ? t("{from} unito in {into}", { from, into }) : t("{into} aveva già tutto", { into }));
+  });
+}
+
+async function deleteBranch(x, b) {
+  const online = el("input", { type: "checkbox" });
+  const done = await ask({
+    title: t("Elimina il ramo {branch}", { branch: b.name }),
+    body: [
+      b.unique > 0
+        ? p(`${count(b.unique, t("commit è solo in questo ramo."), t("commit sono solo in questo ramo."))} ${b.online ? t("Quelli già caricati restano su GitHub, se non elimini anche lì. Gli altri si perdono.") : t("Eliminandolo si perdono.")}`, "warn")
+        : p(t("I suoi commit sono già anche in un altro ramo: non si perde niente."), "text"),
+      b.online && !isOthers(x) && el("label", { class: "check" }, online, el("span", { textContent: t("Elimina anche da GitHub") })),
+    ].filter(Boolean),
+    action: t("Elimina"), danger: true,
+    submit: async () => {
+      await invoke("delete_branch", { path: x.path, name: b.name, online: online.checked, force: b.unique > 0 });
+      return true;
+    },
+  });
+  if (done) projectAction(x, async () => {}, t("Ramo {branch} eliminato", { branch: b.name }));
+}
+
 function workBox(x) {
   const w = x.work;
   if (!w) return null;
   if (state.busy.has(x.path)) return p(t("Attendi… Se c'è qualcosa da decidere si apre una finestra."), "soft");
   if (!state.overview.active) return p(t("Attiva ghswitch per fare commit e caricare con l'account giusto."), "soft");
-  if (!w.branch) return p(t("Il progetto non è su un ramo: scegline uno nel tuo editor per fare commit da qui."), "warn");
+  if (!w.branch) return el("div", { class: "work" },
+    p(t("Il progetto non è su un ramo: di solito succede quando si scarica una versione precisa. Crea un ramo da qui per tenere le tue modifiche."), "warn"),
+    el("div", { class: "row" }, btn(t("Nuovo ramo…"), () => newBranch(x, null), "primary"), btn(t("Rami…"), () => showBranches(x))));
   const others = isOthers(x);
   const parts = [others && p(t("Questo progetto è collegato a {repo}, che non è di un tuo account: puoi scaricarne gli aggiornamenti, ma non caricarci niente. Se ci lavori tu, crea un repo tuo.", { repo: x.repo }), "soft text"),
     !w.remote && p(t("Questo progetto è solo sul computer. «Metti su GitHub» crea il repo e lo carica."), "soft"),
-    el("div", { class: "branch" }, icon("branch"), el("span", { textContent: t("Ramo {branch}", { branch: w.branch }) }))];
+    el("div", { class: "branch" }, icon("branch"), el("span", { textContent: t("Ramo {branch}", { branch: w.branch }) }), btn(t("Rami…"), () => showBranches(x)))];
   if (w.changes.length) {
     const draft = draftOf(x), kinds = KINDS();
     const picked = w.changes.filter((c) => isPicked(draft, c)).length;

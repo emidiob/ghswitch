@@ -4,6 +4,7 @@ extern crate self as ghswitch;
 pub mod accounts;
 pub mod api;
 pub mod authors;
+pub mod branches;
 pub mod cli;
 pub mod commands;
 pub mod credential;

@@ -6,6 +6,7 @@ use ghswitch::api::{
     self, AccountEdit, EditOutcome, Overview, OwnerChoice, ProjectView, RepoList, TokenCheck,
 };
 use ghswitch::authors::{Fixed, OldEmails};
+use ghswitch::branches::{self, Branches};
 use ghswitch::lang::{self, tr, ts};
 use ghswitch::work;
 use ghswitch::{prompt, signatures};
@@ -311,6 +312,52 @@ pub async fn pull(app: AppHandle, path: PathBuf) -> Reply<usize> {
     change(&app, move || {
         ensure_active()?;
         work::pull(&path)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn branches(path: PathBuf) -> Reply<Branches> {
+    background(move || branches::list(&path)).await
+}
+
+#[tauri::command]
+pub async fn create_branch(app: AppHandle, path: PathBuf, name: String) -> Reply<()> {
+    change(&app, move || branches::create(&path, &name)).await
+}
+
+#[tauri::command]
+pub async fn switch_branch(app: AppHandle, path: PathBuf, name: String) -> Reply<()> {
+    change(&app, move || branches::switch(&path, &name)).await
+}
+
+/// Unisce `name` nel ramo attuale o, con `into`, il ramo attuale in `name`.
+#[tauri::command]
+pub async fn merge_branch(app: AppHandle, path: PathBuf, name: String, into: bool) -> Reply<usize> {
+    change(&app, move || {
+        ensure_active()?;
+        if into {
+            branches::merge_into(&path, &name)
+        } else {
+            branches::merge(&path, &name)
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn delete_branch(
+    app: AppHandle,
+    path: PathBuf,
+    name: String,
+    online: bool,
+    force: bool,
+) -> Reply<()> {
+    change(&app, move || {
+        if online {
+            ensure_active()?;
+        }
+        branches::delete(&path, &name, online, force)
     })
     .await
 }

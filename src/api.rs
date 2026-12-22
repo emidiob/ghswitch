@@ -673,6 +673,12 @@ pub fn can_push(full: &str) -> Result<bool> {
 pub fn make_mine(path: &Path, owner: &str, repo: &str, private: bool) -> Result<String> {
     let git = work::ready(path)?;
     let remotes = git.remotes();
+    // Scaricato senza tutta la storia: GitHub non accetterebbe di riceverlo così.
+    if git.run(&["rev-parse", "--is-shallow-repository"])?.trim() == "true" {
+        let from = work::main_remote(&git).unwrap_or_default();
+        git.run(&["fetch", "-q", "--unshallow", "--", &from])
+            .map_err(|e| work::explain(&e))?;
+    }
     let full = new_repo(owner, repo, private)?;
     let linked = || -> Result<()> {
         if remotes.iter().any(|(n, _)| n == "origin") {

@@ -180,7 +180,7 @@ pub(crate) fn ready(path: &Path) -> Result<Git> {
 }
 
 /// Il messaggio di git senza il comando che l'ha prodotto.
-fn said(e: &anyhow::Error) -> String {
+pub(crate) fn said(e: &anyhow::Error) -> String {
     match e.downcast_ref::<GitError>() {
         Some(git) if !git.said.is_empty() => git.said.clone(),
         _ => format!("{e:#}"),
@@ -194,7 +194,7 @@ struct SavedIndex {
     head: Option<String>,
 }
 
-fn head(git: &Git) -> Option<String> {
+pub(crate) fn head(git: &Git) -> Option<String> {
     git.run(&["rev-parse", "-q", "--verify", "HEAD"]).ok()
 }
 
@@ -267,7 +267,7 @@ pub fn commit(path: &Path, message: &str, files: &[String]) -> Result<()> {
         bail!(
             "{}",
             tr!(
-                "Il progetto non è su un ramo: scegline uno nel tuo editor, altrimenti il commit andrebbe perso."
+                "Il progetto non è su un ramo e il commit andrebbe perso: premi «Rami…» per crearne o sceglierne uno."
             )
         );
     }
@@ -421,26 +421,33 @@ struct Link {
     fallback: String,
 }
 
-fn link(git: &Git, work: &Work) -> Result<Link> {
-    let Some(branch) = work.branch.clone() else {
-        bail!(
-            "{}",
-            tr!("Il progetto non è su un ramo: scegline uno nel tuo editor.")
-        );
-    };
+/// Il server del progetto: `origin`, o quello di GitHub.
+pub(crate) fn main_remote(git: &Git) -> Option<String> {
     let remotes = git.remotes();
-    let fallback = remotes
+    remotes
         .iter()
         .find(|(n, _)| n == "origin")
         .or_else(|| remotes.iter().find(|(_, u)| parse_github_url(u).is_some()))
         .or_else(|| remotes.first())
         .map(|(n, _)| n.clone())
-        .ok_or_else(|| {
-            anyhow!(
-                "{}",
-                tr!("Il progetto non è ancora collegato a GitHub: premi «Metti su GitHub».")
+}
+
+fn link(git: &Git, work: &Work) -> Result<Link> {
+    let Some(branch) = work.branch.clone() else {
+        bail!(
+            "{}",
+            tr!(
+                "Il progetto non è su un ramo: aprilo e premi «Rami…» per crearne o sceglierne uno."
             )
-        })?;
+        );
+    };
+    let remotes = git.remotes();
+    let fallback = main_remote(git).ok_or_else(|| {
+        anyhow!(
+            "{}",
+            tr!("Il progetto non è ancora collegato a GitHub: premi «Metti su GitHub».")
+        )
+    })?;
     let remote = config(git, &format!("branch.{branch}.remote"))
         .filter(|r| remotes.iter().any(|(n, _)| n == r));
     let upstream = config(git, &format!("branch.{branch}.merge"))
@@ -535,7 +542,7 @@ pub fn push(path: &Path) -> Result<Option<String>> {
 
 /// I file che le modifiche in arrivo scriverebbero sopra un file del disco che git non segue (per
 /// esempio un `.env` ignorato): git li sostituirebbe senza dirlo.
-fn overwritten(git: &Git, incoming: &str) -> Result<Option<String>> {
+pub(crate) fn overwritten(git: &Git, incoming: &str) -> Result<Option<String>> {
     let top = git.toplevel()?;
     let tracked = git.run(&["ls-files", "-z"])?;
     let tracked: HashSet<String> = tracked.split('\0').map(str::to_lowercase).collect();
@@ -587,6 +594,34 @@ pub fn pull(path: &Path) -> Result<usize> {
             tr!("Fai prima un commit di quello che c'è qui, poi riprova.")
         );
     }
+    join(&git, path, &work, theirs, From::Server)
+}
+
+/// Da dove arrivano i commit da unire: cambiano solo le frasi.
+#[derive(Clone, Copy)]
+pub(crate) enum From<'a> {
+    Server,
+    Branch(&'a str),
+}
+
+/// Un'unione si può annullare senza perdere niente solo se non ci sono modifiche in sospeso.
+pub(crate) fn saved(work: &Work) -> Result<()> {
+    if work
+        .changes
+        .iter()
+        .any(|c| c.staged || !matches!(c.kind, "new" | "nested"))
+    {
+        bail!(
+            "{}",
+            tr!("Hai modifiche non ancora salvate in un commit: fai prima il commit, poi riprova.")
+        );
+    }
+    Ok(())
+}
+
+/// Unisce `theirs` (un commit) nel ramo attuale. Se toccano le stesse righe rimette tutto com'era.
+/// Restituisce quanti commit sono arrivati.
+pub(crate) fn join(git: &Git, path: &Path, work: &Work, theirs: &str, from: From) -> Result<usize> {
     let count = |range: String| -> Result<usize> {
         Ok(git.run(&["rev-list", "--count", &range])?.trim().parse()?)
     };
@@ -609,12 +644,17 @@ pub fn pull(path: &Path) -> Result<usize> {
     } else {
         git.run(&["ls-tree", "-r", "--name-only", "-z", theirs])?
     };
-    if let Some(file) = overwritten(&git, &incoming)? {
+    if let Some(file) = overwritten(git, &incoming)? {
         bail!(
             "{}",
-            tr!(
-                "Da GitHub arriva «{file}», ma qui ce n'è già uno che non è nel progetto e andrebbe perso. Rinominalo o spostalo, poi riprova."
-            )
+            match from {
+                From::Server => tr!(
+                    "Da GitHub arriva «{file}», ma qui ce n'è già uno che non è nel progetto e andrebbe perso. Rinominalo o spostalo, poi riprova."
+                ),
+                From::Branch(name) => tr!(
+                    "Nel ramo «{name}» c'è «{file}», ma qui ce n'è già uno che non è nel progetto e andrebbe perso. Rinominalo o spostalo, poi riprova."
+                ),
+            }
         );
     }
     // Senza autostash: con quello un conflitto passerebbe per un successo.
@@ -622,46 +662,63 @@ pub fn pull(path: &Path) -> Result<usize> {
         let mut full = vec!["-c", "merge.autostash=false", "merge", "-q"];
         full.extend(args);
         full.push(theirs);
-        git.run(&full)
+        // Il primo tentativo può servire solo a correggere l'email (hook `pre-merge-commit`).
+        git.run(&full).or_else(|e| {
+            if !format!("{e:#}").contains(identity_fixed()) {
+                return Err(e);
+            }
+            if ready(path).is_err() {
+                git.run(&["merge", "--abort"])?;
+            }
+            git.run(&full)
+        })
     };
     if ahead == 0 {
         return match merge(&["--ff-only"]) {
             Ok(_) => Ok(behind),
             Err(e) if format!("{e:#}").contains("would be overwritten") => bail!(
                 "{}",
-                tr!(
-                    "Le modifiche su GitHub toccano file che hai cambiato anche tu: fai prima il commit dei tuoi, poi riprova."
-                )
+                match from {
+                    From::Server => tr!(
+                        "Le modifiche su GitHub toccano file che hai cambiato anche tu: fai prima il commit dei tuoi, poi riprova."
+                    ),
+                    From::Branch(name) => tr!(
+                        "Hai modifiche in file che nel ramo «{name}» sono diversi: fai prima il commit, poi riprova."
+                    ),
+                }
             ),
             Err(e) => bail!("{}", said(&e)),
         };
     }
     // Unione vera: solo senza modifiche in sospeso, così annullarla riporta esattamente a prima.
-    if work
-        .changes
-        .iter()
-        .any(|c| c.staged || !matches!(c.kind, "new" | "nested"))
-    {
-        bail!(
-            "{}",
-            tr!("Hai modifiche non ancora salvate in un commit: fai prima il commit, poi riprova.")
-        );
-    }
+    saved(work)?;
+    let title = match (from, &work.branch) {
+        (From::Branch(name), Some(into)) => format!("Merge branch '{name}' into {into}"),
+        _ => String::new(),
+    };
     let mut args = vec!["--no-edit"];
+    if !title.is_empty() {
+        args.extend(["-m", &title]);
+    }
     if !related {
         args.push("--allow-unrelated-histories");
     }
     if let Err(e) = merge(&args) {
-        let conflict = status(&git)?.changes.iter().any(|c| c.kind == "conflict");
+        let conflict = status(git)?.changes.iter().any(|c| c.kind == "conflict");
         if ready(path).is_err() {
             git.run(&["merge", "--abort"])?;
         }
         if conflict {
             bail!(
                 "{}",
-                tr!(
-                    "Qui e su GitHub sono cambiate le stesse righe: ho rimesso tutto com'era. Questa unione va fatta a mano, in un editor."
-                )
+                match from {
+                    From::Server => tr!(
+                        "Qui e su GitHub sono cambiate le stesse righe: ho rimesso tutto com'era. Questa unione va fatta a mano, in un editor."
+                    ),
+                    From::Branch(name) => tr!(
+                        "Il ramo attuale e «{name}» cambiano le stesse righe: ho rimesso tutto com'era. Questa unione va fatta a mano, in un editor."
+                    ),
+                }
             );
         }
         bail!("{}", said(&e));
