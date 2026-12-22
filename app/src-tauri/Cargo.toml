@@ -1,0 +1,31 @@
+[package]
+name = "ghswitch-app"
+version = "0.1.0"
+edition = "2024"
+description = "ghswitch con le finestre: account GitHub, progetti e repo"
+
+[[bin]]
+name = "ghswitch-app"
+path = "src/main.rs"
+
+# Fuori dal pacchetto principale: `cargo test` nella radice non compila Tauri.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+ghswitch = { path = "../.." }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "7"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-single-instance = "2"
+
+[profile.release]
+lto = "thin"
+strip = true

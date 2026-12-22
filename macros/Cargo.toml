@@ -1,0 +1,8 @@
+[package]
+name = "ghswitch-macros"
+version = "0.1.0"
+edition = "2024"
+description = "Testi tradotti, controllati durante la compilazione"
+
+[lib]
+proc-macro = true

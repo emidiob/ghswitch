@@ -1,0 +1,4 @@
+# I test controllano i messaggi in italiano, la lingua in cui sono scritti: qualunque sia quella del
+# computer. (Vale solo per `cargo test` e `cargo run`, non per il programma compilato.)
+[env]
+GHSWITCH_LANG = "it"

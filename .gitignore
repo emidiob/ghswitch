@@ -1,0 +1,9 @@
+/target
+.superpowers/
+
+/app/src-tauri/target
+/app/src-tauri/gen
+.DS_Store
+/docs/specs/2026-12-21-ghswitch-design.md
+/src/scan/rules.rs
+/tests/scan_actions.rs

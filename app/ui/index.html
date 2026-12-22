@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>ghswitch</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav aria-label="Schermate" data-t-label="Schermate" data-tauri-drag-region>
+  <button data-page="projects" data-icon="folder"><span data-t>Progetti</span></button>
+  <button data-page="github" data-icon="cloud"><span data-t>GitHub</span></button>
+  <button data-page="accounts" data-icon="person"><span data-t>Account</span></button>
+  <button data-page="settings" data-icon="sliders"><span data-t>Impostazioni</span></button>
+  <div id="default"></div>
+  <button id="status" data-page="settings"></button>
+</nav>
+<main id="main" tabindex="-1"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="dialog"></dialog>
+<script src="lang.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
