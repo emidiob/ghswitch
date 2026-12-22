@@ -2,6 +2,8 @@
 name = "ghswitch-app"
 version = "0.2.0"
 edition = "2024"
+license-file = "../../LICENSE"
+publish = false
 description = "ghswitch con le finestre: account GitHub, progetti e repo"
 
 [[bin]]

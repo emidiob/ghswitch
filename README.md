@@ -65,7 +65,7 @@ Turn ghswitch on or off, open it at login, choose the language and the folders t
 
 ### AI agents
 
-ghswitch can work for Claude, Claude Code, Codex and any other agent that supports [MCP](https://modelcontextprotocol.io). In **Settings → AI agents** press **Connect**, then quit and reopen the agent. Now you can ask things like:
+ghswitch can work for Claude, ChatGPT and Codex, Muse Code, Hermes and any other agent that supports [MCP](https://modelcontextprotocol.io). In **Settings → AI agents** press **Connect** (for Claude it covers both the chat and Claude Code), then quit and reopen the agent. Now you can ask things like:
 
 - "Check my projects and tell me what doesn't add up": wrong accounts or emails, expired tokens, two folders linked to the same repo, repos that no longer exist, work never pushed.
 - "Commit and push what I did today in the shop project."
@@ -149,4 +149,10 @@ app/pacchetto.sh                             # from the root: the .dmg in downlo
 
 With an "Apple Development" certificate, set `APPLE_SIGNING_IDENTITY` when building: the Keychain then remembers its permission between versions.
 
-The app is written in Rust with [Tauri](https://tauri.app); the interface is plain HTML, CSS and JavaScript in `app/ui`. To add a language, copy `lang/en.json` to `lang/<code>.json` and translate the texts on the right: the build tells you if one is missing.
+The app is written in Rust with [Tauri](https://tauri.app); the interface is plain HTML, CSS and JavaScript in `app/ui`.
+
+## License
+
+ghswitch is free to use, but it is **not open source**. You may use it, read the code and build an unmodified copy for yourself. You may not modify it or redistribute it: to share it, share the link to this page. See [LICENSE](LICENSE).
+
+The components by other authors keep their own licenses, listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

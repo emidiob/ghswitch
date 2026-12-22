@@ -1467,6 +1467,7 @@ const setLanguage = (code) => run("language", async () => {
   scan(); // anche i problemi trovati sono scritti nella lingua di prima
 });
 
+const AGENT_NAMES = () => ({ claude: t("Claude, chat e Claude Code"), codex: t("ChatGPT e Codex") });
 const otherAgent = () => {
   const text = el("textarea", { readOnly: true, rows: 11, class: "code", value: settings.agent_config, "aria-label": t("Configurazione"), onfocus: () => text.select() });
   return ask({
@@ -1510,11 +1511,12 @@ function settingsPage() {
       settings.hidden_repos.map((repo) => el("div", { class: "folder", key: repo }, place("cloud"), el("span", { class: "grow", textContent: repo, title: repo }),
         btn(t("Rimetti"), () => change("hide_repo", { repo, hidden: false }))))),
     el("section", { class: "section group" },
-      setting(t("Agenti AI"), p(t("Collega Claude o Codex e chiedi a parole: trovare incongruenze, fare commit, push e pull con l'account giusto. Quello che guardano arriva al servizio dell'agente. Non vedono i token, e non possono eliminare, rendere pubblico o approvare segreti: quello resta a te."), "soft"),
+      setting(t("Agenti AI"), p(t("Collega il tuo agente e chiedi a parole: trovare incongruenze, fare commit, push e pull con l'account giusto. Quello che guarda arriva al suo servizio. Non vede i token, e non può eliminare, rendere pubblico o approvare segreti: quello resta a te."), "soft"),
         btn(t("Altri agenti…"), otherAgent)),
-      settings.agents.map((a) => el("div", { class: "folder", key: a.id }, avatar(a.name), el("span", { class: "grow", textContent: a.name }),
+      settings.agents.map((a) => el("div", { class: "folder", key: a.id }, avatar(a.name), el("span", { class: "grow", textContent: AGENT_NAMES()[a.id] || a.name }),
         a.state === "on" && el("span", { class: "state" }, icon("check", "ok"), el("span", { class: "ok", textContent: t("Collegato") })),
-        a.state === "on" ? btn(t("Scollega"), () => change("connect_agent", { id: a.id, on: false }))
+        a.state === "missing" ? el("span", { class: "soft", textContent: t("Non trovato su questo computer") })
+          : a.state === "on" ? btn(t("Scollega"), () => change("connect_agent", { id: a.id, on: false }))
           : btn(a.state === "old" ? t("Ricollega") : t("Collega"), async () => {
             let done = false;
             await run("settings", async () => { await invoke("connect_agent", { id: a.id, on: true }); done = true; await loadSettings(); });

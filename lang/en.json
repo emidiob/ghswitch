@@ -991,7 +991,6 @@
   "Non li mostro, ma sono ancora al loro posto.": "They aren't shown, but they're still where they were.",
   "Rimetti": "Put back",
   "Agenti AI": "AI agents",
-  "Collega Claude o Codex e chiedi a parole: trovare incongruenze, fare commit, push e pull con l'account giusto. Quello che guardano arriva al servizio dell'agente. Non vedono i token, e non possono eliminare, rendere pubblico o approvare segreti: quello resta a te.": "Connect Claude or Codex and just ask: find inconsistencies, commit, push and pull with the right account. What they look at reaches the agent's service. They never see tokens, and can't delete, make public or approve secrets: that stays with you.",
   "Altri agenti…": "Other agents…",
   "Collegato": "Connected",
   "Scollega": "Disconnect",
@@ -1002,5 +1001,9 @@
   "Collega un altro agente": "Connect another agent",
   "Vale per ogni agente che usa il protocollo MCP, come Cursor. Copia questo testo nella sua configurazione.": "Works with any agent that supports MCP, such as Cursor. Copy this text into its configuration.",
   "Copia": "Copy",
-  "Copiato": "Copied"
+  "Copiato": "Copied",
+  "Claude, chat e Claude Code": "Claude, chat and Claude Code",
+  "ChatGPT e Codex": "ChatGPT and Codex",
+  "Non trovato su questo computer": "Not found on this computer",
+  "Collega il tuo agente e chiedi a parole: trovare incongruenze, fare commit, push e pull con l'account giusto. Quello che guarda arriva al suo servizio. Non vede i token, e non può eliminare, rendere pubblico o approvare segreti: quello resta a te.": "Connect your agent and just ask: find inconsistencies, commit, push and pull with the right account. What it looks at reaches the agent's service. It never sees tokens, and can't delete, make public or approve secrets: that stays with you."
 }

@@ -16,6 +16,7 @@ GHSWITCH_REPO_ID=$(curl -fsS -m 15 "https://api.github.com/repos/$repo" 2>/dev/n
     sed -n 's/^  "id": \([0-9]*\),$/\1/p' | head -n 1)
 export GHSWITCH_REPO_ID
 [ -n "$GHSWITCH_REPO_ID" ] || echo "Il repo non è pubblico: questa versione non cercherà aggiornamenti." >&2
+python3 licenze.py
 npx @tauri-apps/cli@2 build
 app="$CARGO_TARGET_DIR/release/bundle/macos/ghswitch.app"
 codesign --verify --deep --strict "$app"
