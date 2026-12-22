@@ -10,7 +10,7 @@ If you use more than one GitHub account (personal, work, clients), sooner or lat
 - you can choose a different account for a single project, and the choice follows the project when you move its folder;
 - before a commit or push it looks for **secrets** (keys, tokens, passwords) and files you may not want to publish, and asks you.
 
-It's a Mac app with a menu bar icon, plus a command for the terminal. Tokens stay in the system Keychain, never in plain text on disk. English and Italian.
+It's a Mac app with a menu bar icon, plus a command for the terminal. On Windows you can [build it yourself](#install-on-windows) for now. Tokens stay in the system Keychain, never in plain text on disk. English and Italian.
 
 ## Download for Mac
 
@@ -26,7 +26,33 @@ After each update the Keychain asks again for permission to read your tokens: ch
 
 **Before deleting the app**, turn off "ghswitch on" in Settings: git uses the app to sign in to GitHub. If you move it to another folder, reopen it and press **Repair**.
 
-Windows is planned. The code is written for it too, but it hasn't been tried there yet.
+## Install on Windows
+
+There's no ready-made installer yet, so for now you build it yourself on your PC. It takes a few steps, only the first time. **It hasn't been tried on Windows yet**: something may not work.
+
+You need Windows 10 or 11, and these free programs:
+
+- [Git for Windows](https://git-scm.com/download/win);
+- [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/): in the installer, select **Desktop development with C++**;
+- [Rust](https://www.rust-lang.org/tools/install), with the default options;
+- [Node.js](https://nodejs.org), LTS version;
+- on Windows 10 only, [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/), if it isn't there already.
+
+Then:
+
+1. On this page press **Code → Download ZIP** and extract it.
+2. Open the extracted folder, then its `app` folder. Click the address bar, type `cmd` and press Enter: a Command Prompt opens there.
+3. Run this command. The first time it takes several minutes:
+
+   ```bat
+   npx @tauri-apps/cli@2 build
+   ```
+
+4. Open `app\src-tauri\target\release\bundle\nsis` and double-click the file ending in `-setup.exe`.
+5. If Windows shows "Windows protected your PC", press **More info → Run anyway**: the app isn't signed.
+6. Open **ghswitch** from the Start menu and follow [Getting started](#getting-started).
+
+**Before uninstalling**, turn off "ghswitch on" in Settings, as on the Mac.
 
 ## Getting started
 
@@ -125,6 +151,8 @@ ghswitch setup          # connects git; asks first and saves a copy of ~/.gitcon
 | `~/.gitconfig` | A block between `# >>> ghswitch` and `# <<< ghswitch`, and the default account's name and email |
 | `~/.config/ghswitch/` | Accounts (never the tokens), git hooks, and backups of `~/.gitconfig` |
 | System Keychain | The tokens, under the name `ghswitch` |
+
+On Windows the ghswitch folder is `%APPDATA%\ghswitch`, and the tokens are in Credential Manager.
 
 Turning ghswitch off (or running `ghswitch uninstall`) restores `~/.gitconfig`. If you changed the file in the meantime, only the ghswitch parts are removed.
 
