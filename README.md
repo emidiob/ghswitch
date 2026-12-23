@@ -85,6 +85,8 @@ Projects connected to someone else's repo are kept in a separate group. You can 
 
 The repos of all your accounts in one list. Download them already set up, create new ones, or **manage** them: description, public or private, name, people and invitations, archive. For safety the token can't delete repos, so for that the app takes you to GitHub.
 
+The page also shows which ones are already on your computer, even when the folder has another name or is linked to another copy, and what exists only there. So you don't download the same project twice.
+
 ### Settings
 
 Turn ghswitch on or off, open it at login, choose the language and the folders to search, and remove AI signatures from new commits.
@@ -97,7 +99,7 @@ ghswitch can work for Claude, ChatGPT and Codex, Muse Code, Hermes and any other
 - "Commit and push what I did today in the shop project."
 - "Pull this project and help me sort out the conflicts."
 
-An agent can read your projects, commit, push, pull, work with branches and conflicts, choose accounts and create private repos. It **can't** see tokens, delete anything, discard changes, make a repo public, invite people or rewrite commits: those stay in the app. If the secrets check finds something, the question comes to you in a window, not to the agent.
+An agent can read your projects, commit, push, pull, work with branches and conflicts, choose accounts and create private repos. It **can't** see tokens, delete anything, discard changes, make a repo public, invite people or rewrite commits: those stay in the app. If the secrets check finds something, the question comes to you in a window, not to the agent. The window says which project and which agent it's for; meanwhile the agent tells you it's waiting, and can bring the window back to the front.
 
 What an agent looks at, such as project names and changed lines, is sent to the service that runs it. Lines that look like secrets are hidden first.
 

@@ -21,7 +21,7 @@ function button(text, onclick, primary = false) {
   return el("button", { type: "button", className: primary ? "primary" : "", textContent: text, onclick });
 }
 
-function show(req) {
+function show(req, from) {
   // La prima riga è la domanda; il resto sono i dettagli.
   // «ghswitch · controllo prima del commit» dice solo da dove viene la domanda: va in piccolo.
   const lines = req.title.split("\n");
@@ -29,6 +29,9 @@ function show(req) {
     const context = lines.shift().replace("ghswitch · ", "");
     $("context").textContent = context[0].toUpperCase() + context.slice(1);
   }
+  // Più agenti possono chiedere insieme: si vede per quale progetto e da parte di chi.
+  const origin = [from.project, from.agent && t("chiesto da {agent}", { agent: from.agent })].filter(Boolean).join(", ");
+  if (origin) $("context").textContent = [$("context").textContent, origin].filter(Boolean).join(": ");
   const [first, ...rest] = lines;
   $("title").textContent = first;
   for (const line of rest) if (line.trim()) $("details").append(el("p", { textContent: line.trim(), className: line.startsWith("  ") ? "soft" : "" }));
@@ -63,4 +66,4 @@ function show(req) {
 
 $("form").addEventListener("submit", (e) => e.preventDefault());
 addEventListener("keydown", (e) => { if (e.key === "Escape") cancel(); });
-invoke("language").then(useLanguage).then(() => invoke("ask_request")).then(show);
+invoke("language").then(useLanguage).then(() => invoke("ask_origin")).then((from) => invoke("ask_request").then((req) => show(req, from)));

@@ -164,6 +164,24 @@ impl GitHub {
         self.get_pages("/user/repos?per_page=100")
     }
 
+    /// Gli ultimi commit del ramo principale, dal più recente. Vuoto per un repo senza commit.
+    pub fn recent_commits(&self, owner: &str, repo: &str) -> Result<Vec<String>> {
+        #[derive(Deserialize)]
+        struct Commit {
+            sha: String,
+        }
+        let path = format!("/repos/{}/{}/commits?per_page=100", enc(owner), enc(repo));
+        let resp = self.get(&self.url(&path))?;
+        if resp.status().as_u16() == 409 {
+            return Ok(Vec::new());
+        }
+        let list: Vec<Commit> = ok_or_error(resp)?
+            .body_mut()
+            .read_json()
+            .map_err(|_| bad_body())?;
+        Ok(list.into_iter().map(|c| c.sha).collect())
+    }
+
     /// GitHub nasconde i risultati di qualche organizzazione finché il token non è autorizzato (SSO):
     /// risponde 200 ma con `X-GitHub-SSO: partial-results`.
     pub fn sso_hides_results(&self) -> Result<bool> {

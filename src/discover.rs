@@ -27,9 +27,18 @@ const SKIP_EXT: [&str; 5] = [
 /// e submodule) è un repo e non si visita al suo interno.
 pub fn find_repos(root: &Path, max_depth: usize) -> Vec<PathBuf> {
     let mut found = Vec::new();
-    walk(root, 0, max_depth, &mut found);
+    walk_folders(root, max_depth, &mut |dir, is_repo| {
+        if is_repo {
+            found.push(dir.to_path_buf());
+        }
+    });
     found.sort();
     found
+}
+
+/// Passa a `visit` ogni cartella che `find_repos` guarderebbe, e se è un repo.
+pub fn walk_folders(root: &Path, max_depth: usize, visit: &mut dyn FnMut(&Path, bool)) {
+    walk(root, 0, max_depth, visit);
 }
 
 fn is_repo(dir: &Path) -> bool {
@@ -37,12 +46,10 @@ fn is_repo(dir: &Path) -> bool {
     fs::symlink_metadata(dir.join(".git")).is_ok_and(|m| m.is_dir() || m.is_file())
 }
 
-fn walk(dir: &Path, depth: usize, max_depth: usize, found: &mut Vec<PathBuf>) {
-    if is_repo(dir) {
-        found.push(dir.to_path_buf());
-        return;
-    }
-    if depth >= max_depth {
+fn walk(dir: &Path, depth: usize, max_depth: usize, visit: &mut dyn FnMut(&Path, bool)) {
+    let repo = is_repo(dir);
+    visit(dir, repo);
+    if repo || depth >= max_depth {
         return;
     }
     let Ok(entries) = fs::read_dir(dir) else {
@@ -61,7 +68,7 @@ fn walk(dir: &Path, depth: usize, max_depth: usize, found: &mut Vec<PathBuf>) {
         {
             continue;
         }
-        walk(&entry.path(), depth + 1, max_depth, found);
+        walk(&entry.path(), depth + 1, max_depth, visit);
     }
 }
 

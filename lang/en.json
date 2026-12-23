@@ -1005,5 +1005,21 @@
   "Claude, chat e Claude Code": "Claude, chat and Claude Code",
   "ChatGPT e Codex": "ChatGPT and Codex",
   "Non trovato su questo computer": "Not found on this computer",
-  "Collega il tuo agente e chiedi a parole: trovare incongruenze, fare commit, push e pull con l'account giusto. Quello che guarda arriva al suo servizio. Non vede i token, e non può eliminare, rendere pubblico o approvare segreti: quello resta a te.": "Connect your agent and just ask: find inconsistencies, commit, push and pull with the right account. What it looks at reaches the agent's service. It never sees tokens, and can't delete, make public or approve secrets: that stays with you."
+  "Collega il tuo agente e chiedi a parole: trovare incongruenze, fare commit, push e pull con l'account giusto. Quello che guarda arriva al suo servizio. Non vede i token, e non può eliminare, rendere pubblico o approvare segreti: quello resta a te.": "Connect your agent and just ask: find inconsistencies, commit, push and pull with the right account. What it looks at reaches the agent's service. It never sees tokens, and can't delete, make public or approve secrets: that stays with you.",
+  "chiesto da {agent}": "asked by {agent}",
+  "1 file modificato solo qui": "1 changed file only here",
+  "{n} file modificati solo qui": "{n} changed files only here",
+  "1 commit solo qui": "1 commit only here",
+  "{n} commit solo qui": "{n} commits only here",
+  "Sul computer: {name}": "On this computer: {name}",
+  "Sul computer c'è {name}, ma è collegata a {repo}": "{name} is on this computer, but it's linked to {repo}",
+  "Sul computer c'è una cartella con lo stesso nome: {name}": "A folder with the same name is on this computer: {name}",
+  "Hai già tutto in {name}, collegata a {repo}": "You already have everything in {name}, linked to {repo}",
+  "Hai già tutto in {name}, non ancora collegata": "You already have everything in {name}, not linked yet",
+  "Stesso progetto di {name}, collegata a {repo}": "Same project as {name}, linked to {repo}",
+  "Stesso progetto di {name}, non ancora collegata": "Same project as {name}, not linked yet",
+  "{name} è collegata a {repo}": "{name} is linked to {repo}",
+  "I tuoi account non vedono {full} su GitHub.": "Your accounts can't see {full} on GitHub.",
+  "Non riesco a leggere i commit di {full}.": "Can't read the commits of {full}.",
+  "Scarica una copia": "Download a copy"
 }

@@ -374,7 +374,12 @@ impl WindowPrompter {
     /// `None` se la finestra non si è aperta o ha risposto male: si passa alle finestre di sistema.
     fn ask(&self, req: &AskRequest) -> Option<AskReply> {
         use std::io::Write;
-        let mut child = Command::new(&self.bin)
+        let mark = crate::waiting::Mark::new();
+        let mut cmd = Command::new(&self.bin);
+        if let Some(m) = &mark {
+            cmd.env(crate::waiting::MARK_VAR, m.file());
+        }
+        let mut child = cmd
             .arg(ASK_FLAG)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

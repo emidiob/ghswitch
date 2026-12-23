@@ -1185,6 +1185,34 @@ async function newRepo() {
   if (local.checked) await download({ full_name: done });
 }
 
+const projectAt = (path) => (state.projects || []).find((x) => x.path === path);
+
+/** Dov'è un repo su questo computer, e cosa c'è solo lì. */
+function localText(c) {
+  const only = [
+    c.changed_files === 1 ? t("1 file modificato solo qui") : c.changed_files > 1 && t("{n} file modificati solo qui", { n: c.changed_files }),
+    c.commits_to_push === 1 ? t("1 commit solo qui") : c.commits_to_push > 1 && t("{n} commit solo qui", { n: c.commits_to_push }),
+  ].filter(Boolean);
+  const where = { name: c.name.trim(), repo: c.linked_to };
+  const text = c.how === "linked" ? t("Sul computer: {name}", where)
+    : c.how === "same_name" ? (c.linked_to ? t("Sul computer c'è {name}, ma è collegata a {repo}", where) : t("Sul computer c'è una cartella con lo stesso nome: {name}", where))
+    : c.has_everything ? (c.linked_to ? t("Hai già tutto in {name}, collegata a {repo}", where) : t("Hai già tutto in {name}, non ancora collegata", where))
+    : c.linked_to ? t("Stesso progetto di {name}, collegata a {repo}", where) : t("Stesso progetto di {name}, non ancora collegata", where);
+  return [text, ...only].join(", ");
+}
+
+/** Collega a un repo la cartella che è già lo stesso progetto. */
+async function linkFolder(r) {
+  const name = r.local.name.trim();
+  await run(`clone:${r.full_name}`, async () => {
+    const done = await invoke("change_owner", { path: r.local.path, target: r.full_name });
+    if (!done) { toast(t("Annullato, non è cambiato niente")); return; }
+    await reread(r.local.path);
+    toast(t("{name} è collegata a {repo}", { name, repo: r.full_name }));
+  });
+  loadRepos();
+}
+
 function githubPage() {
   const search = el("input", { id: "rq", type: "search", placeholder: t("Cerca su GitHub"), "aria-label": t("Cerca tra i repo"), value: state.repoQuery, oninput: () => { state.repoQuery = search.value; render(); } });
   const filter = accountSelect(state.repoAccount, t("Mostra i repo di"), (v) => { state.repoAccount = v; render(); }, [["", t("Tutti gli account")]]);
@@ -1192,22 +1220,24 @@ function githubPage() {
   if (!state.repos) return [head, empty(place("cloud"), t("Leggo i repo da GitHub"))];
   const errors = state.repos.errors.map(([name, text]) => el("div", { class: "notice problem" }, icon("warning"),
     p(name ? t("Non riesco a leggere i repo di {name}: {text}", { name, text }) : text, "text"), name && btn(t("Vai all'account"), () => go("accounts"))));
-  const local = new Map();
-  for (const x of state.projects || []) for (const r of x.repos) if (!local.has(r)) local.set(r, x);
   const q = state.repoQuery.trim().toLowerCase();
   const hidden = new Set((settings?.hidden_repos || []).map((r) => r.toLowerCase()));
   const list = state.repos.repos.filter((r) => !hidden.has(r.full_name.toLowerCase()) && (!q || r.full_name.toLowerCase().includes(q)) && (!state.repoAccount || r.accounts.includes(state.repoAccount)));
   const rows = list.map((r) => {
-    const here = local.get(r.full_name.toLowerCase());
+    const here = r.local;
+    const linked = here?.how === "linked";
     const busy = state.busy.has(`clone:${r.full_name}`);
     return el("li", {},
       el("span", { class: "avatars", role: "img", "aria-label": t("Account: {names}", { names: r.accounts.join(", ") }), title: r.accounts.join(", ") }, r.accounts.slice(0, 2).map((a) => avatar(a))),
       el("span", { class: "names" },
         el("button", { type: "button", class: "link name", title: t("Apri {repo} su GitHub", { repo: r.full_name }), textContent: r.full_name, onclick: () => invoke("open_github", { page: r.full_name }).catch(showError) }),
-        el("span", { class: "sub" }, r.private && icon("lock"), [r.private ? t("Privato") : t("Pubblico"), r.archived && t("archiviato"), ago(Date.parse(r.updated_at) / 1000)].filter(Boolean).join(", "))),
-      canRename(r) && btn(t("Gestisci…"), () => manageRepo(r.full_name, here)),
-      here ? btn(t("Mostra cartella"), () => invoke("reveal", { path: here.path }).catch(showError))
-        : Object.assign(btn(busy ? t("Scarico…") : t("Scarica"), () => download(r), "tint"), { disabled: busy }));
+        el("span", { class: "sub" }, r.private && icon("lock"), [r.private ? t("Privato") : t("Pubblico"), r.archived && t("archiviato"), ago(Date.parse(r.updated_at) / 1000)].filter(Boolean).join(", ")),
+        here && el("span", { class: "sub", title: here.path, textContent: localText(here) })),
+      canRename(r) && btn(t("Gestisci…"), () => manageRepo(r.full_name, linked ? projectAt(here.path) : null)),
+      here && btn(t("Mostra cartella"), () => invoke("reveal", { path: here.path }).catch(showError)),
+      here?.how === "same_history" && !here.linked_to && btn(t("Collega"), () => linkFolder(r), "tint"),
+      here?.how === "same_history" && !here.has_everything && here.linked_to && btn(t("Scarica una copia"), () => download(r)),
+      !linked && here?.how !== "same_history" && Object.assign(btn(busy ? t("Scarico…") : t("Scarica"), () => download(r), "tint"), { disabled: busy }));
   });
   if (!rows.length) return [head, ...errors, !errors.length && empty(place("cloud"), q || state.repoAccount ? t("Nessun repo trovato") : t("I tuoi account non hanno ancora repo"))].filter(Boolean);
   return [head, ...errors, el("ul", { class: "group table" }, rows)];

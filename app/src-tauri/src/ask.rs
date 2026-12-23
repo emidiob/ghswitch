@@ -2,6 +2,7 @@
 //! Esce con un codice diverso da 0 se non riesce a mostrarla: chi chiede passa alle finestre di sistema.
 
 use ghswitch::prompt::{AskReply, AskRequest};
+use ghswitch::waiting;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -39,6 +40,33 @@ fn ask_reply(reply: AskReply) {
     finish(&reply)
 }
 
+#[tauri::command]
+fn ask_origin() -> waiting::Origin {
+    waiting::origin()
+}
+
+/// Rimette davanti la finestra quando qualcuno tocca il suo file (`waiting::bring_to_front`).
+fn follow_mark(app: tauri::AppHandle) {
+    let Some(file) = std::env::var_os(waiting::MARK_VAR) else {
+        return;
+    };
+    let changed = move || std::fs::metadata(&file).and_then(|m| m.modified()).ok();
+    std::thread::spawn(move || {
+        let mut seen = changed();
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let now = changed();
+            if now.is_some() && now != seen {
+                seen = now;
+                if let Some(w) = app.get_webview_window("ask") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+        }
+    });
+}
+
 /// Altezza adatta al testo, per non aprire una finestra mezza vuota o con lo scorrimento.
 fn height(req: &AskRequest) -> f64 {
     let (title, rows) = match req {
@@ -70,7 +98,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             crate::actions::language,
             ask_request,
-            ask_reply
+            ask_reply,
+            ask_origin
         ])
         .setup(move |app| {
             #[cfg(target_os = "macos")]
@@ -86,10 +115,13 @@ pub fn run() {
                 .min_inner_size(420.0, 200.0)
                 .center()
                 .always_on_top(true)
+                // Anche se si sta lavorando in un'altra scrivania.
+                .visible_on_all_workspaces(true)
                 .minimizable(false)
                 .maximizable(false)
                 .visible(false)
                 .build()?;
+            follow_mark(app.handle().clone());
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(LOAD_TIMEOUT);

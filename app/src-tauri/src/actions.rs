@@ -528,7 +528,7 @@ pub async fn make_mine(
 
 #[tauri::command]
 pub async fn github_repos() -> Reply<RepoList> {
-    background(api::github_repos).await
+    background(|| ghswitch::local::repos(&Settings::load().effective_roots())).await
 }
 
 /// Scarica `full_name` in una nuova cartella dentro `parent`: il percorso, o `None` se l'utente ha annullato.

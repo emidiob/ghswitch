@@ -842,6 +842,8 @@ pub struct RemoteRepo {
     pub updated_at: String,
     /// Account che lo vedono.
     pub accounts: Vec<String>,
+    /// La cartella su questo computer; la cerca `local::repos`.
+    pub local: Option<crate::local::LocalCopy>,
 }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -871,6 +873,7 @@ pub fn github_repos() -> Result<RepoList> {
                                 archived: r.archived,
                                 updated_at: r.updated_at.clone(),
                                 accounts: Vec::new(),
+                                local: None,
                             });
                             repos.len() - 1
                         });

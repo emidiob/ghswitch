@@ -68,7 +68,7 @@ pub enum Outcome {
 
 /// `GHSWITCH_SKIP_SCAN=1`: salta il controllo al commit e al push, per una volta.
 pub const SKIP_VAR: &str = "GHSWITCH_SKIP_SCAN";
-fn cancelled() -> &'static str {
+pub(crate) fn cancelled() -> &'static str {
     ts!("Operazione annullata: correggi il file e riprova.")
 }
 fn nothing_left() -> &'static str {

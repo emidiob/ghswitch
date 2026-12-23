@@ -12,19 +12,24 @@ use crate::conflicts::{self, Answer};
 use crate::scan::{self, Kind, rules};
 use crate::settings::Settings;
 use crate::work::Conflict;
-use crate::{branches, commands, git::Git, work};
+use crate::{branches, commands, git::Git, local, prompt, waiting, work};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant, SystemTime};
 
 const VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "ghswitch makes git use the right GitHub account for every project on this computer. \
 Start with find_problems to spot inconsistencies, or list_projects to get the paths that the other tools need. \
 Before committing, look at the changes and tell the user what you are about to publish. \
-If the secrets check finds something, a window asks the user: never work around it. \
+If ghswitch needs an approval, it opens a window on the user's screen: tell the user, then use wait_for_result. \
+Never answer the window yourself and never work around it. \
+Before cloning a repo, look at \"local\" in list_github_repos: the project may already be on this computer under \
+another name, with files that are not on GitHub. Work in that folder instead of downloading another copy. \
 Deleting, discarding changes, making a repo public, inviting people, rewriting commits and handling tokens \
 are not available here: the user does them in the ghswitch app.";
 
@@ -38,25 +43,228 @@ pub fn prepare() {
     }
 }
 
-pub fn run() -> Result<()> {
-    let mut out = std::io::stdout();
-    for line in std::io::stdin().lock().lines() {
-        let line = line?;
-        if line.trim().is_empty() {
-            continue;
-        }
-        if let Some(reply) = answer(&line) {
-            writeln!(out, "{reply}")?;
-            out.flush()?;
-        }
-    }
-    Ok(())
+/// Quanto si aspetta prima di dire all'agente che il lavoro continua: molti rinunciano dopo un minuto.
+const PATIENCE: Duration = Duration::from_secs(45);
+/// Con una finestra aperta si avvisa prima: chi è al computer deve sapere che c'è.
+const WINDOW_PATIENCE: Duration = Duration::from_secs(12);
+const WAIT: &str = "wait_for_result";
+
+/// Le attese, più corte nei test.
+fn patience(normal: Duration) -> Duration {
+    std::env::var("GHSWITCH_MCP_PATIENCE_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(normal, Duration::from_millis)
 }
 
-/// La risposta a un messaggio; `None` per le notifiche.
-fn answer(line: &str) -> Option<Value> {
+/// Testo per l'agente, e se è un errore.
+type Outcome = (String, bool);
+
+struct Job {
+    id: Value,
+    name: String,
+    args: Value,
+}
+
+/// Legge i messaggi senza mai fermarsi: con una finestra aperta per un progetto gli altri vanno avanti.
+/// Le richieste sullo stesso progetto restano in fila, nell'ordine in cui arrivano.
+pub fn run() -> Result<()> {
+    let mut lanes: HashMap<PathBuf, Sender<Job>> = HashMap::new();
+    std::thread::scope(|s| {
+        for line in std::io::stdin().lock().lines() {
+            let line = line?;
+            if line.trim().is_empty() {
+                continue;
+            }
+            let Some(message) = answer(&line, lanes.is_empty()) else {
+                continue;
+            };
+            let job = match message {
+                Reply::Now(reply) => {
+                    send(&reply);
+                    continue;
+                }
+                Reply::Later(job) => job,
+            };
+            let Some(project) = Args(&job.args).maybe("project").map(PathBuf::from) else {
+                s.spawn(move || deliver(&job.id, None, outcome(&job.name, &job.args)));
+                continue;
+            };
+            let key = project.canonicalize().unwrap_or(project);
+            let lane = lanes.entry(key.clone()).or_insert_with(|| {
+                let (tx, rx) = channel();
+                s.spawn(move || serve(&key, &rx));
+                tx
+            });
+            let _ = lane.send(job);
+        }
+        lanes.clear(); // chi ha ancora un lavoro lo finisce, poi si esce
+        Ok(())
+    })
+}
+
+/// Un messaggio per riga, mai mescolati tra un thread e l'altro.
+fn send(reply: &Value) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{reply}").and_then(|()| out.flush());
+}
+
+fn deliver(id: &Value, earlier: Option<Outcome>, (text, failed): Outcome) {
+    let mut content = Vec::new();
+    if let Some((text, failed)) = earlier {
+        let how = if failed { "failed" } else { "finished" };
+        let text = format!("The operation that was waiting has {how}: {text}");
+        content.push(json!({ "type": "text", "text": text }));
+    }
+    content.push(json!({ "type": "text", "text": text }));
+    send(
+        &json!({ "jsonrpc": "2.0", "id": id, "result": { "content": content, "isError": failed } }),
+    );
+}
+
+/// Un lavoro partito e non ancora finito.
+struct Running {
+    since: SystemTime,
+    result: Receiver<Outcome>,
+}
+
+impl Running {
+    /// Il risultato, se arriva in tempo.
+    fn wait(&self, project: &Path, asked_again: bool) -> Option<Outcome> {
+        let start = Instant::now();
+        loop {
+            match self.result.recv_timeout(Duration::from_millis(200)) {
+                Ok(done) => return Some(done),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Some(("ghswitch stopped unexpectedly.".into(), true));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            let waited = start.elapsed();
+            let window = !asked_again && waiting::open_window(project, self.since).is_some();
+            if waited >= patience(PATIENCE) || (window && waited >= patience(WINDOW_PATIENCE)) {
+                return None;
+            }
+        }
+    }
+
+    fn news(&self, project: &Path) -> String {
+        if waiting::open_window(project, self.since).is_some() {
+            format!(
+                "Not finished: ghswitch opened a window on the user's screen and is waiting for them to approve or \
+                 refuse. Tell the user now, and that only they can answer it. Then call {WAIT} with this project: it \
+                 brings the window back to the front and gives you the result."
+            )
+        } else {
+            format!("Still working. Call {WAIT} with this project to get the result.")
+        }
+    }
+}
+
+/// Le richieste su un progetto, una alla volta.
+fn serve(project: &Path, jobs: &Receiver<Job>) {
+    let mut running: Option<Running> = None;
+    for Job { id, name, args } in jobs {
+        let mut earlier = None;
+        if let Some(r) = &running {
+            if name == WAIT {
+                if let Some(window) = waiting::open_window(project, r.since) {
+                    waiting::bring_to_front(&window);
+                }
+                match r.wait(project, true) {
+                    Some(done) => {
+                        running = None;
+                        deliver(&id, None, done);
+                    }
+                    None => deliver(&id, None, (r.news(project), false)),
+                }
+                continue;
+            }
+            match r.result.try_recv() {
+                Ok(done) => {
+                    running = None;
+                    earlier = Some(done);
+                }
+                // Guardare si può sempre; cambiare, dopo.
+                Err(_) if TOOLS.iter().any(|t| t.name == name && t.reach == Read) => {
+                    deliver(&id, None, outcome(&name, &args));
+                    continue;
+                }
+                Err(_) => {
+                    let text = format!(
+                        "Another operation on this project comes first. {}",
+                        r.news(project)
+                    );
+                    deliver(&id, None, (text, true));
+                    continue;
+                }
+            }
+        } else if name == WAIT {
+            deliver(
+                &id,
+                None,
+                ("Nothing is running on this project.".into(), false),
+            );
+            continue;
+        }
+        let (tx, result) = channel();
+        let since = SystemTime::now();
+        std::thread::spawn(move || {
+            let _ = tx.send(outcome(&name, &args));
+        });
+        let r = Running { since, result };
+        match r.wait(project, false) {
+            Some(done) => deliver(&id, earlier, done),
+            None => {
+                deliver(&id, earlier, (r.news(project), false));
+                running = Some(r);
+            }
+        }
+    }
+    // L'agente ha chiuso: un lavoro a metà si finisce comunque.
+    if let Some(r) = running {
+        let _ = r.result.recv();
+    }
+}
+
+fn outcome(name: &str, args: &Value) -> Outcome {
+    match call(name, &Args(args)) {
+        Ok(Value::String(text)) => (text, false),
+        Ok(value) => (value.to_string(), false),
+        Err(e) => (for_agent(&format!("{e:#}")), true),
+    }
+}
+
+/// Un errore com'è utile a un agente: un no dell'utente è un no, e i modi per saltare il controllo
+/// sono consigli per l'utente, non per lui.
+fn for_agent(error: &str) -> String {
+    let refused = [prompt::cancelled(), scan::actions::cancelled()];
+    // Prima può esserci «Commit non fatto. Errore: ».
+    let said_no = |l: &str| refused.iter().any(|r| l.trim().ends_with(r));
+    if error.lines().any(said_no) || error == SAID_NO {
+        return SAID_NO.into();
+    }
+    let kept: Vec<&str> = error
+        .lines()
+        .filter(|l| !l.contains("--no-verify") && !l.contains(scan::actions::SKIP_VAR))
+        .collect();
+    kept.join("\n").trim().to_string()
+}
+
+const SAID_NO: &str = "The user refused in the ghswitch window: nothing was done. Don't try again and don't work around \
+it. Ask the user what they want to do.";
+
+enum Reply {
+    Now(Value),
+    Later(Job),
+}
+
+/// Cosa fare di un messaggio; `None` per le notifiche. `alone`: non è ancora partito nessun lavoro.
+fn answer(line: &str, alone: bool) -> Option<Reply> {
     let error = |id: Value, code: i32, message: &str| {
-        Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }))
+        Some(Reply::Now(
+            json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } }),
+        ))
     };
     let Ok(request) = serde_json::from_str::<Value>(line) else {
         return error(Value::Null, -32700, "Parse error");
@@ -67,6 +275,9 @@ fn answer(line: &str) -> Option<Value> {
         Some("initialize") => {
             let asked = params["protocolVersion"].as_str().unwrap_or_default();
             let version = VERSIONS.iter().find(|v| **v == asked);
+            if alone {
+                remember_agent(&params["clientInfo"]);
+            }
             json!({
                 "protocolVersion": version.unwrap_or(&VERSIONS[0]),
                 "capabilities": { "tools": {} },
@@ -81,16 +292,31 @@ fn answer(line: &str) -> Option<Value> {
             if !TOOLS.iter().any(|t| t.name == name) {
                 return error(id, -32602, "Unknown tool");
             }
-            let (text, failed) = match call(name, &Args(&params["arguments"])) {
-                Ok(Value::String(text)) => (text, false),
-                Ok(value) => (value.to_string(), false),
-                Err(e) => (format!("{e:#}"), true),
-            };
-            json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
+            return Some(Reply::Later(Job {
+                id,
+                name: name.into(),
+                args: params["arguments"].clone(),
+            }));
         }
         _ => return error(id, -32601, "Method not found"),
     };
-    Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+    Some(Reply::Now(
+        json!({ "jsonrpc": "2.0", "id": id, "result": result }),
+    ))
+}
+
+/// Il nome dell'agente, da mostrare nelle domande. Lo dice lui: solo testo breve.
+fn remember_agent(client: &Value) {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    let name = client["title"].as_str().or(client["name"].as_str());
+    let name: String = name
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(40)
+        .collect();
+    // SAFETY: è il primo messaggio, i thread dei lavori non sono ancora partiti.
+    ONCE.call_once(|| unsafe { std::env::set_var(waiting::AGENT_VAR, name.trim()) });
 }
 
 // ------------------------------------------------------------- strumenti
@@ -119,7 +345,7 @@ const PROJECT: (&str, &str, &str) = (
     "Absolute path of the project folder, as given by list_projects",
 );
 
-const TOOLS: [Tool; 21] = [
+const TOOLS: [Tool; 23] = [
     Tool {
         name: "find_problems",
         title: "Find problems",
@@ -144,7 +370,8 @@ const TOOLS: [Tool; 21] = [
     Tool {
         name: "project_details",
         title: "Project details",
-        about: "One project in full: problems found, changed files, branches and conflicts to resolve.",
+        about: "One project in full: problems found, changed files, branches, conflicts to resolve, and the files \
+                that git ignores, which exist only on this computer.",
         args: &[PROJECT],
         reach: Read,
     },
@@ -185,7 +412,12 @@ const TOOLS: [Tool; 21] = [
     Tool {
         name: "list_github_repos",
         title: "List GitHub repos",
-        about: "The repos on GitHub that the accounts can see.",
+        about: "The repos on GitHub that the accounts can see, and whether each one is already on this computer. \
+                \"local\" is null if it isn't; otherwise it has the folder, what exists only there (changed_files, \
+                commits_to_push) and how it was recognized: \"linked\" (the folder of this repo), \"same_history\" (the \
+                same project, linked elsewhere: see linked_to; has_everything says if the folder already has the \
+                latest commit) or \"same_name\" (only the name matches: ask the user). Don't clone a repo that is \
+                already here.",
         args: &[(
             "search?",
             "string",
@@ -221,7 +453,7 @@ const TOOLS: [Tool; 21] = [
         name: "commit",
         title: "Commit",
         about: "Commits the chosen files with the right account. Doesn't push. If the secrets check finds something, \
-                the user is asked in a window and this waits for the answer.",
+                the user is asked in a window.",
         args: &[
             PROJECT,
             ("message", "string", "What changed, in a few words"),
@@ -236,7 +468,8 @@ const TOOLS: [Tool; 21] = [
     Tool {
         name: "push",
         title: "Push",
-        about: "Uploads the commits of the current branch to GitHub with the right account.",
+        about: "Uploads the commits of the current branch to GitHub with the right account. If the secrets check \
+                finds something, the user is asked in a window.",
         args: &[PROJECT],
         reach: Online,
     },
@@ -300,6 +533,25 @@ const TOOLS: [Tool; 21] = [
         about: "Creates a private repo on GitHub and links the project to it. Then use push to upload the commits.",
         args: &[PROJECT, ("repo", "string", "owner/name of the new repo")],
         reach: Online,
+    },
+    Tool {
+        name: "link_to_repo",
+        title: "Link to an existing repo",
+        about: "Links a project that has no GitHub repo to one that already exists, when they are the same project \
+                (they share commits) or the repo is empty. Files and commits don't change.",
+        args: &[
+            PROJECT,
+            ("repo", "string", "owner/name of the existing repo"),
+        ],
+        reach: Local,
+    },
+    Tool {
+        name: WAIT,
+        title: "Wait for the result",
+        about: "Gives the result of an operation that was not finished, for example because it waits for the user in a \
+                window. Brings that window back to the front.",
+        args: &[PROJECT],
+        reach: Read,
     },
     Tool {
         name: "hide_project",
@@ -403,7 +655,7 @@ fn call(name: &str, args: &Args) -> Result<Value> {
         "list_accounts" => return Ok(serde_json::to_value(api::overview()?)?),
         "list_github_repos" => {
             let search = args.maybe("search").unwrap_or_default().to_lowercase();
-            let mut all = api::github_repos()?;
+            let mut all = local::repos(&Settings::load().effective_roots())?;
             all.repos
                 .retain(|r| r.full_name.to_lowercase().contains(&search));
             return Ok(serde_json::to_value(all)?);
@@ -442,6 +694,7 @@ fn call(name: &str, args: &Args) -> Result<Value> {
                     .map(|c| json!({ "file": c.path, "deleted_by_me": c.mine_gone, "deleted_by_them": c.theirs_gone }))
                     .collect::<Vec<_>>()
             );
+            all["ignored"] = json!(ignored(&path));
             return Ok(all);
         }
         "show_changes" => {
@@ -519,9 +772,25 @@ fn call(name: &str, args: &Args) -> Result<Value> {
             let exe = std::env::current_exe()?;
             let target = args.text("repo")?;
             if !commands::launch(&exe, &path, &["owner", "--create", "--", target])? {
-                bail!("The user said no.");
+                bail!(SAID_NO);
             }
             "Private repo created and linked. Use push to upload the commits.".into()
+        }
+        "link_to_repo" => {
+            if !Git::new(&path).remotes().is_empty() {
+                bail!("The project is already linked to a repo.");
+            }
+            let target = args.text("repo")?;
+            if !local::fits(&path, target)? {
+                bail!(
+                    "This project and {target} share no commits, so push and pull would not work. Ask the user whether \
+                     they are really the same project."
+                );
+            }
+            if !commands::launch(&std::env::current_exe()?, &path, &["owner", "--", target])? {
+                bail!(SAID_NO);
+            }
+            "Linked. Use pull to get what is only on GitHub.".into()
         }
         "hide_project" => {
             Settings::load().hide(&path)?;
@@ -530,6 +799,24 @@ fn call(name: &str, args: &Args) -> Result<Value> {
         _ => bail!("Unknown tool"),
     };
     Ok(done.trim().into())
+}
+
+/// Quello che git ignora, con le cartelle intere in una voce sola: su GitHub non c'è.
+fn ignored(path: &Path) -> Vec<String> {
+    const MOST: usize = 60;
+    let args = ["ls-files", "-z", "-oi", "--exclude-standard", "--directory"];
+    let out = Git::new(path).run(&args).unwrap_or_default();
+    let mut all: Vec<String> = out
+        .split('\0')
+        .filter(|f| !f.is_empty())
+        .map(str::to_string)
+        .collect();
+    if all.len() > MOST {
+        let more = all.len() - MOST;
+        all.truncate(MOST);
+        all.push(format!("(and {more} more)"));
+    }
+    all
 }
 
 fn joined(result: Result<usize>) -> Result<String> {
