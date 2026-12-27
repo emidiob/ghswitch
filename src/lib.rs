@@ -1,0 +1,37 @@
+// Le macro dei testi scrivono `::ghswitch::lang` anche qui dentro.
+extern crate self as ghswitch;
+
+pub mod accounts;
+pub mod activity;
+pub mod actor;
+pub mod agents;
+pub mod api;
+pub mod authors;
+pub mod backup;
+pub mod branches;
+pub mod changes;
+pub mod cli;
+pub mod commands;
+pub mod conflicts;
+pub mod credential;
+pub mod discover;
+pub mod git;
+pub mod gitconfig;
+pub mod github;
+pub mod hooks;
+pub mod lang;
+pub mod local;
+pub mod manage;
+pub mod mcp;
+pub mod paths;
+pub mod policy;
+pub mod prompt;
+pub mod remote;
+pub mod resolve;
+pub mod scan;
+pub mod settings;
+pub mod signatures;
+pub mod tokens;
+pub mod uploads;
+pub mod waiting;
+pub mod work;

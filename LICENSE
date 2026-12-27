@@ -1,0 +1,36 @@
+ghswitch License
+Copyright (c) 2026 the author of ghswitch, owner of its official repository.
+All rights reserved.
+
+"The software" means the ghswitch app, its source code, documentation,
+name and icons, in any form.
+
+1. What you may do. You may download the software from its official
+   repository and use it free of charge, unmodified, on computers you own or
+   control, for personal or professional work. You may read the source code,
+   and build an unmodified copy of it for your own use.
+
+2. What you may not do. Without the author's prior written permission, you
+   may not:
+   a. distribute, publish, sell, rent, sublicense or otherwise give the
+      software, or any part of it, to others. To share it, share the link to
+      the official repository;
+   b. modify, adapt or translate the software, or create other works based on
+      it;
+   c. remove or change this license or any copyright notice.
+
+3. Exceptions required by law or by the hosting service. This license doesn't
+   limit rights that the law gives you and that can't be waived, or the rights
+   that GitHub's Terms of Service give its users for content in public
+   repositories.
+
+4. Third-party components. The software includes components by other authors,
+   which remain under their own licenses. Those licenses, listed in
+   THIRD-PARTY-LICENSES.txt, prevail for those components.
+
+5. End of the license. The permissions in section 1 end if you break these
+   terms. You must then stop using the software and delete your copies.
+
+6. No warranty. The software is provided "as is", without warranty of any
+   kind, express or implied. To the extent the law allows, the author is not
+   liable for any damage arising from the software or its use.

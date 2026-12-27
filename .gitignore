@@ -1,0 +1,7 @@
+/target
+.superpowers/
+
+/app/src-tauri/target
+/app/src-tauri/gen
+.DS_Store
+/docs/
